@@ -7,7 +7,8 @@ public enum WindowOperationStatus
     WindowNotFound = 2,
     ProcessMismatch = 3,
     ComInitializationFailed = 4,
-    ApiFailed = 5
+    ApiFailed = 5,
+    AccessDenied = 6
 }
 
 public sealed record WindowOperationResult(

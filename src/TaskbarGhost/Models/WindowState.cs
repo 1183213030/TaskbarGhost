@@ -10,7 +10,8 @@ public sealed record WindowState(
     WindowDisplayMode Mode,
     bool IsTaskbarButtonHidden,
     bool IsWindowHidden,
-    DateTimeOffset LastUpdatedUtc)
+    DateTimeOffset LastUpdatedUtc,
+    WindowPlacementSnapshot? OriginalPlacement = null)
 {
     public string HandleHex => $"0x{Handle:X}";
 }

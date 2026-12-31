@@ -12,10 +12,12 @@ public sealed record WindowListItem(
     public string Title => Window.Title;
     public string ClassName => Window.ClassName;
 
+    public string WindowStatusText => DisplayMode == WindowDisplayMode.HideWindow ? "已隐藏" : "显示";
+
     public string TaskbarStatusText => DisplayMode switch
     {
-        WindowDisplayMode.TaskbarOnly => "已隐藏任务栏",
-        WindowDisplayMode.HideWindow => "窗口已隐藏",
+        WindowDisplayMode.TaskbarOnly => "仅隐藏任务栏",
+        WindowDisplayMode.HideWindow => "已隐藏（随窗口）",
         _ => "正常显示"
     };
 }
