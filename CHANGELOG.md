@@ -4,6 +4,12 @@ All notable changes to **TaskbarGhost** will be documented in this file.
 
 ## [Unreleased]
 
+### Phase 2 - Taskbar Button Management
+- Added `ITaskbarList` COM interop wrapper (`TaskbarListClient`) supporting `HrInit`, `DeleteTab`, `AddTab`, and `Reinitialize` without mutating `WS_EX_TOOLWINDOW`.
+- Added `WindowDisplayMode`, `WindowState`, `WindowOperationResult`, `WindowListItem`, `WindowStateStore`, and `TaskbarManager` with duplicate operation protection, HWND+PID reuse validation, failure state retention, and full restore support.
+- Integrated taskbar status display and hide/restore/restore-all controls into `MainForm`, with automatic taskbar button restoration on form close.
+- Added xUnit unit tests and live Windows 10 WinForms STA integration tests for `TaskbarManager`.
+
 ### Phase 1 - Window Discovery
 - Added visible top-level window discovery, process identification, and a refreshable main window list.
 - Filtered out Shell (`Progman`/`WorkerW`/`Shell_TrayWnd`), DWM-cloaked (`DWMWA_CLOAKED`), non-app tool (`WS_EX_TOOLWINDOW`), and owned popup windows.
