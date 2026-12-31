@@ -1,0 +1,24 @@
+# Visual Studio / .NET
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+*.log
+TestResults/
+coverage/
+
+# Build & Release artifacts
+releases/*
+!releases/.gitkeep
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+.idea/
+.vscode/
+!.vscode/settings.json
+!.vscode/extensions.json

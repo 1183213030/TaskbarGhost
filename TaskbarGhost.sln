@@ -1,0 +1,28 @@
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.12.35527.113
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TaskbarGhost", "src\TaskbarGhost\TaskbarGhost.csproj", "{B7E3A812-4F91-4C5E-8A2D-1F6C9E3B5A01}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TaskbarGhost.Tests", "tests\TaskbarGhost.Tests\TaskbarGhost.Tests.csproj", "{C8F4B923-5A02-4D6F-9B3E-2A7D0F4C6B02}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B7E3A812-4F91-4C5E-8A2D-1F6C9E3B5A01}.Debug|x64.ActiveCfg = Debug|x64
+		{B7E3A812-4F91-4C5E-8A2D-1F6C9E3B5A01}.Debug|x64.Build.0 = Debug|x64
+		{B7E3A812-4F91-4C5E-8A2D-1F6C9E3B5A01}.Release|x64.ActiveCfg = Release|x64
+		{B7E3A812-4F91-4C5E-8A2D-1F6C9E3B5A01}.Release|x64.Build.0 = Release|x64
+		{C8F4B923-5A02-4D6F-9B3E-2A7D0F4C6B02}.Debug|x64.ActiveCfg = Debug|x64
+		{C8F4B923-5A02-4D6F-9B3E-2A7D0F4C6B02}.Debug|x64.Build.0 = Debug|x64
+		{C8F4B923-5A02-4D6F-9B3E-2A7D0F4C6B02}.Release|x64.ActiveCfg = Release|x64
+		{C8F4B923-5A02-4D6F-9B3E-2A7D0F4C6B02}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal
