@@ -8,10 +8,10 @@
 ## 核心功能验收矩阵（Phase 1–5 逐步验证）
 
 ## Phase 1 验证结果
-- [x] 使用 `EnumWindows` 发现可见、有标题的顶层窗口。
-- [x] 列表显示窗口标题、进程名、可执行文件路径、HWND、PID 与窗口类名。
-- [x] 自动化测试验证发现结果包含有效 HWND、PID 和进程名，并排除自身进程。
-- [ ] 手工确认 Chrome、Edge、微信等指定应用的具体窗口识别情况。
+- [x] 使用 `EnumWindows` 发现可见、有标题的顶层应用窗口，过滤 Shell (`Progman`/`WorkerW`/`Shell_TrayWnd`)、DWM Cloaked (`DWMWA_CLOAKED`)、非 `WS_EX_APPWINDOW` 工具/附属窗口及自身进程。
+- [x] 列表显示窗口标题、进程名、可执行文件路径、十六进制 HWND、PID 与窗口类名；优先使用 `QueryFullProcessImageName` 读取路径，权限不足时保留进程名且路径留空。
+- [x] 自动化测试验证过滤规则、路径降级行为及实机窗口发现（6/6 xUnit 测试通过）。
+- [x] 实机确认 Chrome（多窗口独立 HWND）、微信 (`Weixin.exe`)、Windows 文件资源管理器 (`CabinetWClass`)、VS Code、WinForms 等正在运行应用的窗口识别准确；Edge 当前未运行，可在需要时补充启动确认。
 
 | 编号 | 测试项目 | 验收标准 | 阶段 |
 |---|---|---|---|

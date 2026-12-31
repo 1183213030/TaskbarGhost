@@ -6,7 +6,9 @@ All notable changes to **TaskbarGhost** will be documented in this file.
 
 ### Phase 1 - Window Discovery
 - Added visible top-level window discovery, process identification, and a refreshable main window list.
-- Added an xUnit smoke test for desktop window discovery.
+- Filtered out Shell (`Progman`/`WorkerW`/`Shell_TrayWnd`), DWM-cloaked (`DWMWA_CLOAKED`), non-app tool (`WS_EX_TOOLWINDOW`), and owned popup windows.
+- Added `QueryFullProcessImageName` executable path lookup with graceful fallback (preserving process name when path access is denied) and hexadecimal HWND display.
+- Added xUnit unit and live desktop discovery tests.
 
 ### Phase 0 - Project Initialization
 - Initialized modular directory structure (`src/`, `tests/`, `docs/`, `scripts/`, `releases/`).

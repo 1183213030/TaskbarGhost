@@ -63,7 +63,7 @@ partial class MainForm
         _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(TaskbarGhost.Models.WindowInfo.Title), HeaderText = "窗口标题", FillWeight = 25 });
         _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(TaskbarGhost.Models.WindowInfo.ProcessName), HeaderText = "进程", FillWeight = 15 });
         _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(TaskbarGhost.Models.WindowInfo.ExecutablePath), HeaderText = "可执行文件路径", FillWeight = 35 });
-        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(TaskbarGhost.Models.WindowInfo.Handle), HeaderText = "HWND", FillWeight = 10 });
+        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(TaskbarGhost.Models.WindowInfo.HandleHex), HeaderText = "HWND", FillWeight = 12 });
         _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(TaskbarGhost.Models.WindowInfo.ProcessId), HeaderText = "PID", FillWeight = 8 });
         _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(TaskbarGhost.Models.WindowInfo.ClassName), HeaderText = "窗口类名", FillWeight = 15 });
 

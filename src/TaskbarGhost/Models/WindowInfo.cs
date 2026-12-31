@@ -6,4 +6,7 @@ public sealed record WindowInfo(
     string ProcessName,
     string ExecutablePath,
     string Title,
-    string ClassName);
+    string ClassName)
+{
+    public string HandleHex => $"0x{Handle:X}";
+}
