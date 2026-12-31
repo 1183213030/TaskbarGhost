@@ -75,13 +75,17 @@ public partial class MainForm : Form
 
         _quickRestoreForm = new QuickRestoreForm(
             () => _allCurrentWindows.Where(static i => i.DisplayMode != WindowDisplayMode.Normal).ToList(),
-            OpenOrRestoreHiddenWindowByHandle,
+            OpenOrFocusWindowPreservingTaskbar,
+            RestoreManagedWindowAndFocus,
             RestoreAllManagedWindows,
             ShowFromTray);
 
-        _trayContextMenu = new TrayContextMenu(() => _windowManager.GetHiddenWindows());
+        _trayContextMenu = new TrayContextMenu(
+            () => _windowManager.GetHiddenWindows(),
+            () => _windowManager.GetTaskbarOnlyWindows());
         _trayContextMenu.QuickRestoreRequested += (_, _) => OpenQuickRestorePopup();
         _trayContextMenu.ToggleMainWindowRequested += TrayContextMenu_ToggleMainWindowRequested;
+        _trayContextMenu.FocusTaskbarOnlyWindowRequested += (_, handle) => OpenOrFocusWindowPreservingTaskbar(handle);
         _trayContextMenu.RestoreWindowRequested += TrayContextMenu_RestoreWindowRequested;
         _trayContextMenu.RestoreAllRequested += TrayContextMenu_RestoreAllRequested;
         _trayContextMenu.ToggleAutoRulesRequested += TrayContextMenu_ToggleAutoRulesRequested;
@@ -94,13 +98,22 @@ public partial class MainForm : Form
         _hiddenGrid.DataSource = _hiddenBindingSource;
 
         _configPathValueLabel.Text = $"配置文件：{_configurationService.ConfigFilePath}  |  日志目录：{_logger.LogDirectory}";
-        ShowInTaskbar = !_settings.HideSelfFromTaskbar;
         SyncSettingsControls();
         RefreshRulesView();
         RefreshWindowsSync();
 
         _scanTimer.Interval = _settings.ScanIntervalMs;
         _scanTimer.Tick += ScanTimer_Tick;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!_isClosing && _settings is not null && Visible)
+        {
+            RegisterConfiguredHotKeys(showConflictInStatus: false);
+            ApplySelfTaskbarVisibility();
+        }
     }
 
     protected override void OnShown(EventArgs e)
@@ -118,6 +131,7 @@ public partial class MainForm : Form
             RefreshWindowsSync(actionMessage: msg);
         }
 
+        ApplySelfTaskbarVisibility();
         RegisterConfiguredHotKeys(showConflictInStatus: true);
         HookSystemEvents();
         _scanTimer.Start();
@@ -140,7 +154,6 @@ public partial class MainForm : Form
         }
 
         _trayContextMenu.Visible = true;
-        ShowInTaskbar = false;
         Hide();
         _trayContextMenu.UpdateMainWindowVisibility(false);
         _logger.Info("TaskbarGhost 主界面已隐藏到系统托盘。");
@@ -153,7 +166,6 @@ public partial class MainForm : Form
             return;
         }
 
-        ShowInTaskbar = !_settings.HideSelfFromTaskbar;
         if (!Visible)
         {
             Show();
@@ -165,8 +177,38 @@ public partial class MainForm : Form
         }
 
         Activate();
+        ApplySelfTaskbarVisibility();
         _trayContextMenu.UpdateMainWindowVisibility(true);
         RefreshWindowsSync();
+    }
+
+    private void ApplySelfTaskbarVisibility()
+    {
+        if (IsHandleCreated && Visible)
+        {
+            _windowManager.SetSelfTaskbarButtonHidden(Handle, _settings.HideSelfFromTaskbar);
+        }
+
+        UpdateSelfTaskbarButtonText();
+    }
+
+    private void UpdateSelfTaskbarButtonText()
+    {
+        _headerToggleSelfTaskbarButton.Text = _settings.HideSelfFromTaskbar ? "显示自身任务栏" : "隐藏自身任务栏";
+        _headerToggleSelfTaskbarButton.Variant = _settings.HideSelfFromTaskbar
+            ? PillButtonVariant.Primary
+            : PillButtonVariant.Secondary;
+    }
+
+    private void HeaderToggleSelfTaskbarButton_Click(object? sender, EventArgs e)
+    {
+        _settings.HideSelfFromTaskbar = !_settings.HideSelfFromTaskbar;
+        SyncSettingsControls();
+        ApplySelfTaskbarVisibility();
+        PersistSettings();
+        SetStatus(_settings.HideSelfFromTaskbar
+            ? "已隐藏 TaskbarGhost 自身的任务栏图标（主窗口保持显示，Alt+Tab 仍可切换）。"
+            : "已恢复显示 TaskbarGhost 自身的任务栏图标。");
     }
 
     public void ExitApplication()
@@ -285,6 +327,7 @@ public partial class MainForm : Form
         }
 
         var results = _windowManager.HandleExplorerRestart();
+        ApplySelfTaskbarVisibility();
         _trayContextMenu.Visible = false;
         _trayContextMenu.Visible = true;
 
@@ -301,7 +344,7 @@ public partial class MainForm : Form
         switch (action)
         {
             case HotKeyAction.HideActiveWindow:
-                var hideResult = _windowManager.HideActiveForegroundWindow();
+                var hideResult = _windowManager.HideActiveForegroundWindow(_settings.HotKeyHideActiveMode);
                 RefreshWindowsSync(hideResult.Handle == nint.Zero ? null : hideResult.Handle, hideResult.Message);
                 break;
 
@@ -330,12 +373,20 @@ public partial class MainForm : Form
         _quickRestoreForm.ShowAndRefresh();
     }
 
-    private void OpenOrRestoreHiddenWindowByHandle(nint windowHandle)
+    private void OpenOrFocusWindowPreservingTaskbar(nint windowHandle)
+    {
+        var ok = _windowManager.BringWindowToFrontPreservingTaskbarState(windowHandle);
+        RefreshWindowsSync(windowHandle, ok
+            ? "已置前打开窗口（无任务栏模式保持隐藏任务栏图标）。"
+            : "无法定位或打开目标窗口，可能已关闭。");
+    }
+
+    private void RestoreManagedWindowAndFocus(nint windowHandle)
     {
         _ruleEngine.MarkUserOverride(windowHandle);
         var result = _windowManager.RestoreManagedWindow(windowHandle);
         _windowManager.FocusWindow(windowHandle);
-        RefreshWindowsSync(windowHandle, result.IsSuccess ? $"已打开窗口：{result.Message}" : result.Message);
+        RefreshWindowsSync(windowHandle, result.Message);
     }
 
     private void RegisterConfiguredHotKeys(bool showConflictInStatus)
@@ -390,7 +441,7 @@ public partial class MainForm : Form
         _pageTitleLabel.Text = page switch
         {
             NavPage.Rules => "自动规则",
-            NavPage.Hidden => "已隐藏窗口",
+            NavPage.Hidden => "无任务栏 / 已隐藏窗口",
             NavPage.Settings => "设置",
             _ => "窗口管理"
         };
@@ -457,16 +508,7 @@ public partial class MainForm : Form
             return;
         }
 
-        if (selected.DisplayMode == WindowDisplayMode.HideWindow)
-        {
-            OpenOrRestoreHiddenWindowByHandle(selected.Handle);
-            return;
-        }
-
-        var focused = _windowManager.FocusWindow(selected.Handle);
-        SetStatus(focused
-            ? $"已定位并激活窗口：{selected.Title} ({selected.HandleHex})"
-            : $"无法定位窗口：{selected.Title} ({selected.HandleHex})");
+        OpenOrFocusWindowPreservingTaskbar(selected.Handle);
     }
 
     private void WindowGrid_CellDoubleClick(object? sender, DataGridViewCellEventArgs e)
@@ -759,6 +801,16 @@ public partial class MainForm : Form
         SetStatus($"已删除规则：{selectedRule.ProcessName}。");
     }
 
+    private void HiddenPageFocusButton_Click(object? sender, EventArgs e)
+    {
+        if (_hiddenGrid.CurrentRow?.DataBoundItem is not WindowListItem item)
+        {
+            return;
+        }
+
+        OpenOrFocusWindowPreservingTaskbar(item.Handle);
+    }
+
     private void HiddenPageRestoreButton_Click(object? sender, EventArgs e)
     {
         if (_hiddenGrid.CurrentRow?.DataBoundItem is not WindowListItem item)
@@ -766,7 +818,7 @@ public partial class MainForm : Form
             return;
         }
 
-        OpenOrRestoreHiddenWindowByHandle(item.Handle);
+        RestoreManagedWindowAndFocus(item.Handle);
     }
 
     private void RestoreAllButton_Click(object? sender, EventArgs e) => RestoreAllManagedWindows();
@@ -806,10 +858,7 @@ public partial class MainForm : Form
         _settings.CloseToTray = _closeToTrayToggle.Checked;
         _settings.MinimizeToTray = _minimizeToTrayToggle.Checked;
         _settings.HideSelfFromTaskbar = _hideSelfTaskbarToggle.Checked;
-        if (Visible)
-        {
-            ShowInTaskbar = !_settings.HideSelfFromTaskbar;
-        }
+        ApplySelfTaskbarVisibility();
 
         PersistSettings();
         SetStatus("已更新 TaskbarGhost 自身隐藏与托盘行为设置。");
@@ -818,6 +867,9 @@ public partial class MainForm : Form
     private void SaveHotKeysButton_Click(object? sender, EventArgs e)
     {
         _settings.HotKeyHideActive = _hotKeyHideActiveBox.Text.Trim();
+        _settings.HotKeyHideActiveMode = _hotKeyHideModeCombo.SelectedIndex == 1
+            ? WindowDisplayMode.HideWindow
+            : WindowDisplayMode.TaskbarOnly;
         _settings.HotKeyOpenRestoreList = _hotKeyOpenRestoreBox.Text.Trim();
         _settings.HotKeyRestoreAll = _hotKeyRestoreAllBox.Text.Trim();
         _settings.HotKeyToggleMainWindow = _hotKeyToggleMainBox.Text.Trim();
@@ -1025,9 +1077,11 @@ public partial class MainForm : Form
             _hideSelfTaskbarToggle.Checked = _settings.HideSelfFromTaskbar;
             _scanIntervalInput.Value = Math.Clamp(_settings.ScanIntervalMs, AppSettings.MinScanIntervalMs, AppSettings.MaxScanIntervalMs);
             _hotKeyHideActiveBox.Text = _settings.HotKeyHideActive;
+            _hotKeyHideModeCombo.SelectedIndex = _settings.HotKeyHideActiveMode == WindowDisplayMode.HideWindow ? 1 : 0;
             _hotKeyOpenRestoreBox.Text = _settings.HotKeyOpenRestoreList;
             _hotKeyRestoreAllBox.Text = _settings.HotKeyRestoreAll;
             _hotKeyToggleMainBox.Text = _settings.HotKeyToggleMainWindow;
+            UpdateSelfTaskbarButtonText();
             UpdateShortcutControls();
         }
         finally
@@ -1278,7 +1332,9 @@ public partial class MainForm : Form
 
     private void UpdateHiddenPageButtonStates()
     {
-        _hiddenPageRestoreButton.Enabled = _hiddenGrid.CurrentRow?.DataBoundItem is WindowListItem;
+        var hasSelection = _hiddenGrid.CurrentRow?.DataBoundItem is WindowListItem;
+        _hiddenPageFocusButton.Enabled = hasSelection;
+        _hiddenPageRestoreButton.Enabled = hasSelection;
         _hiddenPageRestoreAllButton.Enabled = _windowManager.TotalManagedCount > 0;
     }
 

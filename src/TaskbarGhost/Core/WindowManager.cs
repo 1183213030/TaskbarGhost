@@ -88,6 +88,13 @@ public sealed class WindowManager : IDisposable
 
     public IReadOnlyList<WindowState> GetHiddenWindows() => _visibilityManager.GetHiddenWindows();
 
+    public IReadOnlyList<WindowState> GetTaskbarOnlyWindows() => _stateStore.GetAll()
+        .Where(static state => state.Mode == WindowDisplayMode.TaskbarOnly && state.IsTaskbarButtonHidden && !state.IsWindowHidden)
+        .OrderBy(static state => state.ProcessName, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(static state => state.Title, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(static state => state.Handle)
+        .ToList();
+
     public IReadOnlyList<WindowState> GetManagedStates() => _stateStore.GetAll();
 
     public IReadOnlyList<WindowListItem> GetCurrentWindows()
@@ -159,7 +166,7 @@ public sealed class WindowManager : IDisposable
         return result;
     }
 
-    public WindowOperationResult HideActiveForegroundWindow()
+    public WindowOperationResult HideActiveForegroundWindow(WindowDisplayMode mode = WindowDisplayMode.TaskbarOnly)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var active = _discoveryService.TryGetForegroundWindow();
@@ -169,10 +176,68 @@ public sealed class WindowManager : IDisposable
                 nint.Zero,
                 WindowOperationStatus.WindowNotFound,
                 0,
-                "当前活动窗口不可隐藏（可能是桌面、系统组件或 TaskbarGhost 自身）。");
+                "当前活动窗口不可操作（可能是桌面、系统组件或 TaskbarGhost 自身）。");
         }
 
-        return HideWindow(active);
+        return mode == WindowDisplayMode.HideWindow
+            ? HideWindow(active)
+            : HideTaskbarButton(active);
+    }
+
+    public bool SetSelfTaskbarButtonHidden(nint selfHandle, bool hide)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (selfHandle == nint.Zero)
+        {
+            return false;
+        }
+
+        var initHr = _taskbarManager.TaskbarListClient.EnsureInitialized();
+        if (initHr < 0)
+        {
+            return false;
+        }
+
+        var hr = hide
+            ? _taskbarManager.TaskbarListClient.DeleteTab(selfHandle)
+            : _taskbarManager.TaskbarListClient.AddTab(selfHandle);
+        return hr >= 0;
+    }
+
+    public bool BringWindowToFrontPreservingTaskbarState(nint windowHandle)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (windowHandle == nint.Zero || !_taskbarManager.WindowInspector.IsWindow(windowHandle))
+        {
+            return false;
+        }
+
+        var isTracked = _stateStore.TryGet(windowHandle, out var state);
+        if (isTracked && state.IsWindowHidden)
+        {
+            var restored = _visibilityManager.RestoreWindow(windowHandle);
+            if (!restored.IsSuccess)
+            {
+                return false;
+            }
+        }
+        else if (_visibilityManager.VisibilityClient.IsIconic(windowHandle))
+        {
+            _visibilityManager.VisibilityClient.ShowWindow(windowHandle, TaskbarGhost.Native.NativeConstants.SwRestore, out _);
+        }
+
+        var focused = _visibilityManager.VisibilityClient.SetForegroundWindow(windowHandle);
+
+        // Keep taskbar button hidden when activating/unminimizing a TaskbarOnly window.
+        if (isTracked && state.IsTaskbarButtonHidden)
+        {
+            if (_taskbarManager.TaskbarListClient.EnsureInitialized() >= 0)
+            {
+                _taskbarManager.TaskbarListClient.DeleteTab(windowHandle);
+            }
+        }
+
+        return focused;
     }
 
     public WindowOperationResult RestoreWindow(nint windowHandle)

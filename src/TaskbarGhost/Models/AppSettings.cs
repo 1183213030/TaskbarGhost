@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TaskbarGhost.Models;
 
 public sealed class AppSettings
@@ -16,6 +18,10 @@ public sealed class AppSettings
     public bool CloseToTray { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
     public bool HideSelfFromTaskbar { get; set; } = false;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public WindowDisplayMode HotKeyHideActiveMode { get; set; } = WindowDisplayMode.TaskbarOnly;
+
     public string HotKeyHideActive { get; set; } = DefaultHotKeyHideActive;
     public string HotKeyOpenRestoreList { get; set; } = DefaultHotKeyOpenRestoreList;
     public string HotKeyRestoreAll { get; set; } = DefaultHotKeyRestoreAll;
@@ -25,6 +31,10 @@ public sealed class AppSettings
     public void Normalize()
     {
         ScanIntervalMs = Math.Clamp(ScanIntervalMs, MinScanIntervalMs, MaxScanIntervalMs);
+        if (HotKeyHideActiveMode == WindowDisplayMode.Normal)
+        {
+            HotKeyHideActiveMode = WindowDisplayMode.TaskbarOnly;
+        }
         HotKeyHideActive ??= DefaultHotKeyHideActive;
         HotKeyOpenRestoreList ??= DefaultHotKeyOpenRestoreList;
         HotKeyRestoreAll ??= DefaultHotKeyRestoreAll;

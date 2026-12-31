@@ -6,7 +6,8 @@ namespace TaskbarGhost.UI;
 internal sealed class QuickRestoreForm : Form
 {
     private readonly Func<IReadOnlyList<WindowListItem>> _getManagedItems;
-    private readonly Action<nint> _openOrRestoreWindow;
+    private readonly Action<nint> _openOrFocusPreservingTaskbar;
+    private readonly Action<nint> _restoreTaskbarAndWindow;
     private readonly Action _restoreAll;
     private readonly Action _openMainWindow;
 
@@ -14,6 +15,7 @@ internal sealed class QuickRestoreForm : Form
     private readonly ListBox _listBox;
     private readonly Label _hintLabel;
     private readonly FluentPillButton _openSelectedButton;
+    private readonly FluentPillButton _restoreSelectedButton;
     private readonly FluentPillButton _restoreAllButton;
 
     private List<WindowListItem> _allItems = new();
@@ -21,12 +23,14 @@ internal sealed class QuickRestoreForm : Form
 
     public QuickRestoreForm(
         Func<IReadOnlyList<WindowListItem>> getManagedItems,
-        Action<nint> openOrRestoreWindow,
+        Action<nint> openOrFocusPreservingTaskbar,
+        Action<nint> restoreTaskbarAndWindow,
         Action restoreAll,
         Action openMainWindow)
     {
         _getManagedItems = getManagedItems ?? throw new ArgumentNullException(nameof(getManagedItems));
-        _openOrRestoreWindow = openOrRestoreWindow ?? throw new ArgumentNullException(nameof(openOrRestoreWindow));
+        _openOrFocusPreservingTaskbar = openOrFocusPreservingTaskbar ?? throw new ArgumentNullException(nameof(openOrFocusPreservingTaskbar));
+        _restoreTaskbarAndWindow = restoreTaskbarAndWindow ?? throw new ArgumentNullException(nameof(restoreTaskbarAndWindow));
         _restoreAll = restoreAll ?? throw new ArgumentNullException(nameof(restoreAll));
         _openMainWindow = openMainWindow ?? throw new ArgumentNullException(nameof(openMainWindow));
 
@@ -36,13 +40,13 @@ internal sealed class QuickRestoreForm : Form
         TopMost = true;
         BackColor = UiTheme.CardBackground;
         Font = UiTheme.CreateFont(9F);
-        Size = new Size(600, 404);
+        Size = new Size(640, 412);
         DoubleBuffered = true;
         KeyPreview = true;
 
         var titleLabel = new Label
         {
-            Text = "快速打开隐藏 / 受控窗口",
+            Text = "快速切换 / 打开无任务栏与隐藏窗口",
             Font = UiTheme.CreateFont(11F, FontStyle.Bold),
             ForeColor = UiTheme.TextPrimary,
             Location = new Point(20, 16),
@@ -51,17 +55,17 @@ internal sealed class QuickRestoreForm : Form
 
         var escHint = new Label
         {
-            Text = "Enter 打开 · Esc 关闭",
+            Text = "Enter 置前打开（保持无任务栏）· Esc 关闭",
             Font = UiTheme.CreateFont(8.2F),
             ForeColor = UiTheme.TextMuted,
-            Location = new Point(458, 19),
+            Location = new Point(390, 19),
             AutoSize = true
         };
 
         _searchBox = new TextBox
         {
             Location = new Point(20, 48),
-            Size = new Size(560, 28),
+            Size = new Size(600, 28),
             BorderStyle = BorderStyle.FixedSingle,
             Font = UiTheme.CreateFont(9.5F),
             PlaceholderText = "输入窗口标题、进程名、浏览器配置或标签页关键词..."
@@ -72,7 +76,7 @@ internal sealed class QuickRestoreForm : Form
         _listBox = new ListBox
         {
             Location = new Point(20, 86),
-            Size = new Size(560, 242),
+            Size = new Size(600, 246),
             BorderStyle = BorderStyle.FixedSingle,
             DrawMode = DrawMode.OwnerDrawFixed,
             ItemHeight = 46,
@@ -80,20 +84,20 @@ internal sealed class QuickRestoreForm : Form
             BackColor = UiTheme.CardBackground
         };
         _listBox.DrawItem += ListBox_DrawItem;
-        _listBox.DoubleClick += (_, _) => OpenSelectedItem();
+        _listBox.DoubleClick += (_, _) => OpenSelectedItemPreservingTaskbar();
         _listBox.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
             {
                 e.Handled = true;
-                OpenSelectedItem();
+                OpenSelectedItemPreservingTaskbar();
             }
         };
 
         _hintLabel = new Label
         {
-            Location = new Point(20, 336),
-            Size = new Size(250, 20),
+            Location = new Point(20, 338),
+            Size = new Size(340, 20),
             Font = UiTheme.CreateFont(8.2F),
             ForeColor = UiTheme.TextSecondary,
             Text = string.Empty
@@ -101,19 +105,29 @@ internal sealed class QuickRestoreForm : Form
 
         _openSelectedButton = new FluentPillButton
         {
-            Text = "恢复并打开",
+            Text = "置前打开",
             Variant = PillButtonVariant.Primary,
-            Location = new Point(276, 356),
-            Size = new Size(106, 34),
+            Location = new Point(208, 362),
+            Size = new Size(102, 34),
             CornerRadius = 10
         };
-        _openSelectedButton.Click += (_, _) => OpenSelectedItem();
+        _openSelectedButton.Click += (_, _) => OpenSelectedItemPreservingTaskbar();
+
+        _restoreSelectedButton = new FluentPillButton
+        {
+            Text = "恢复任务栏",
+            Variant = PillButtonVariant.Secondary,
+            Location = new Point(318, 362),
+            Size = new Size(102, 34),
+            CornerRadius = 10
+        };
+        _restoreSelectedButton.Click += (_, _) => RestoreSelectedItem();
 
         _restoreAllButton = new FluentPillButton
         {
             Text = "恢复全部",
             Variant = PillButtonVariant.Secondary,
-            Location = new Point(390, 356),
+            Location = new Point(428, 362),
             Size = new Size(92, 34),
             CornerRadius = 10
         };
@@ -127,8 +141,8 @@ internal sealed class QuickRestoreForm : Form
         {
             Text = "打开主界面",
             Variant = PillButtonVariant.Secondary,
-            Location = new Point(490, 356),
-            Size = new Size(90, 34),
+            Location = new Point(528, 362),
+            Size = new Size(92, 34),
             CornerRadius = 10
         };
         openMainButton.Click += (_, _) =>
@@ -140,7 +154,7 @@ internal sealed class QuickRestoreForm : Form
         Controls.AddRange(new Control[]
         {
             titleLabel, escHint, _searchBox, _listBox,
-            _hintLabel, _openSelectedButton, _restoreAllButton, openMainButton
+            _hintLabel, _openSelectedButton, _restoreSelectedButton, _restoreAllButton, openMainButton
         });
 
         Deactivate += (_, _) =>
@@ -219,9 +233,10 @@ internal sealed class QuickRestoreForm : Form
         _listBox.EndUpdate();
 
         _openSelectedButton.Enabled = _filteredItems.Count > 0;
+        _restoreSelectedButton.Enabled = _filteredItems.Count > 0;
         _restoreAllButton.Enabled = _allItems.Count > 0;
         _hintLabel.Text = _allItems.Count == 0
-            ? "当前暂无已隐藏或隐藏任务栏的窗口。"
+            ? "当前暂无无任务栏图标或已隐藏的窗口。"
             : $"共 {_allItems.Count} 个受控窗口（匹配 {_filteredItems.Count} 个）";
     }
 
@@ -241,11 +256,11 @@ internal sealed class QuickRestoreForm : Form
         {
             e.Handled = true;
             e.SuppressKeyPress = true;
-            OpenSelectedItem();
+            OpenSelectedItemPreservingTaskbar();
         }
     }
 
-    private void OpenSelectedItem()
+    private void OpenSelectedItemPreservingTaskbar()
     {
         if (_listBox.SelectedItem is not WindowListItem selected)
         {
@@ -253,7 +268,18 @@ internal sealed class QuickRestoreForm : Form
         }
 
         Hide();
-        _openOrRestoreWindow(selected.Handle);
+        _openOrFocusPreservingTaskbar(selected.Handle);
+    }
+
+    private void RestoreSelectedItem()
+    {
+        if (_listBox.SelectedItem is not WindowListItem selected)
+        {
+            return;
+        }
+
+        Hide();
+        _restoreTaskbarAndWindow(selected.Handle);
     }
 
     private void ListBox_DrawItem(object? sender, DrawItemEventArgs e)
@@ -278,7 +304,7 @@ internal sealed class QuickRestoreForm : Form
             ? $"{item.ProcessName} · {item.BrowserSummaryText}"
             : $"{item.ProcessName} · {item.HandleHex} · PID {item.ProcessId}";
 
-        var badgeWidth = 90;
+        var badgeWidth = 96;
         var primaryRect = new Rectangle(e.Bounds.X + 10, e.Bounds.Y + 4, e.Bounds.Width - badgeWidth - 20, 20);
         var secondaryRect = new Rectangle(e.Bounds.X + 10, e.Bounds.Y + 24, e.Bounds.Width - badgeWidth - 20, 18);
         var badgeRect = new Rectangle(e.Bounds.Right - badgeWidth - 8, e.Bounds.Y + 12, badgeWidth, 22);

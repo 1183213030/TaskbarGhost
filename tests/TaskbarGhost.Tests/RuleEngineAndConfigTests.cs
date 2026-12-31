@@ -282,9 +282,7 @@ public class RuleEngineAndConfigTests
         Directory.CreateDirectory(tempDir);
         Exception? staException = null;
         bool hiddenAfterCloseToTray = false;
-        bool showInTaskbarWhileHidden = true;
         bool visibleAfterShowFromTray = false;
-        bool showInTaskbarWhenSelfHidden = true;
         Size iconSize = Size.Empty;
 
         try
@@ -305,13 +303,11 @@ public class RuleEngineAndConfigTests
                     iconSize = form.Icon?.Size ?? Size.Empty;
                     form.Show();
                     Application.DoEvents();
-                    showInTaskbarWhenSelfHidden = form.ShowInTaskbar;
 
                     // UserClosing hides to tray instead of exiting
                     form.Close();
                     Application.DoEvents();
                     hiddenAfterCloseToTray = !form.Visible && !form.IsDisposed;
-                    showInTaskbarWhileHidden = form.ShowInTaskbar;
 
                     form.ShowFromTray();
                     Application.DoEvents();
@@ -332,9 +328,7 @@ public class RuleEngineAndConfigTests
 
             Assert.Null(staException);
             Assert.True(iconSize.Width >= 16 && iconSize.Height >= 16);
-            Assert.False(showInTaskbarWhenSelfHidden);
             Assert.True(hiddenAfterCloseToTray);
-            Assert.False(showInTaskbarWhileHidden);
             Assert.True(visibleAfterShowFromTray);
         }
         finally
