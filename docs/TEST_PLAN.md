@@ -13,6 +13,13 @@
 - [x] 自动化测试验证过滤规则、路径降级行为及实机窗口发现（6/6 xUnit 测试通过）。
 - [x] 实机确认 Chrome（多窗口独立 HWND）、微信 (`Weixin.exe`)、Windows 文件资源管理器 (`CabinetWClass`)、VS Code、WinForms 等正在运行应用的窗口识别准确；Edge 当前未运行，可在需要时补充启动确认。
 
+## Phase 2 验证结果
+- [x] `ITaskbarList` COM (`HrInit` / `DeleteTab` / `AddTab`) 封装完成，全程不修改 `WS_EX_TOOLWINDOW`。
+- [x] `TaskbarManager` 与 `WindowStateStore` 实现状态跟踪、重复隐藏/恢复保护、HWND 复用（PID 校验）拦截与失败状态保留。
+- [x] T003 / T004 / T008 实机验证（Windows 10 22H2）：对实机 Chrome 多窗口中的单个 HWND 及记事本执行 `DeleteTab` 后，通过任务栏 MSAA 确认对应任务栏按钮消失且同进程其余 Chrome 窗口不受影响、窗口保持可见；执行 `AddTab` 后任务栏按钮恢复。
+- [x] T005 Alt+Tab 验证：实机确认 `DeleteTab` 前后 `ExStyle` 不变（无 `WS_EX_TOOLWINDOW` 写入）、窗口可见、非 Cloaked 且满足 Windows Alt+Tab 根拥有者弹出资格（可配合人工按 `Alt+Tab` 直观复核）。
+- [x] 自动化测试：`13 / 13` 项 xUnit 测试通过（含 `TaskbarManager` 单元测试与实机 WinForms STA 窗口 `ITaskbarList` 集成测试）；主程序实机启动并正常退出。
+
 | 编号 | 测试项目 | 验收标准 | 阶段 |
 |---|---|---|---|
 | T001 | 枚举运行窗口 | 正确发现普通桌面窗口 | Phase 1 |

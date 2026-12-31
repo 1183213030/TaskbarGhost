@@ -4,7 +4,7 @@
 
 **项目代号：** TG-001  
 **技术栈：** C# / WinForms / .NET 10 LTS (`net10.0-windows`) / x64 / Win32 P/Invoke & `ITaskbarList` COM  
-**当前阶段：** Phase 1（窗口发现）
+**当前阶段：** Phase 2（任务栏按钮管理）
 
 ---
 
@@ -65,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify.ps1
 
 - [x] **Phase 0**：项目初始化（目录结构、.NET 10 WinForms 空白主窗口、xUnit 测试框架、构建脚本与文档）
 - [x] **Phase 1**：窗口发现（`EnumWindows`、进程识别与窗口过滤）
-- [ ] **Phase 2**：任务栏按钮管理（`ITaskbarList` COM `DeleteTab` / `AddTab`）
+- [x] **Phase 2**：任务栏按钮管理（`ITaskbarList` COM `DeleteTab` / `AddTab`）
 - [ ] **Phase 3**：窗口隐藏与恢复（`SW_HIDE` / `SW_SHOW`、位置保存与托盘恢复）
 - [ ] **Phase 4**：主界面与规则系统（Fluent 极简轻亮卡片 UI、规则编辑与 JSON 持久化）
 - [ ] **Phase 5**：稳定性与安全（异常恢复、Explorer 重启检测、快捷键与兼容性测试）
