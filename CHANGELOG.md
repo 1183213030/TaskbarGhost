@@ -4,6 +4,13 @@ All notable changes to **TaskbarGhost** will be documented in this file.
 
 ## [Unreleased]
 
+### Phase 5 - Stability, Recovery & Security
+- Added `LoggingService` (thread-safe daily file logs under `%LocalAppData%\TaskbarGhost\logs`), `RecoveryService` (atomic `recovery-state.json` persistence with HWND+PID validation, failure retention, and automatic startup crash recovery), and `StartupService` (per-user `HKCU\...\Run` startup toggle).
+- Added `HotKeyManager` (`RegisterHotKey` / `UnregisterHotKey`, customizable `Ctrl+Alt+H` / `Ctrl+Alt+R` / `Ctrl+Alt+Shift+R`, conflict detection without crashing, and foreground active window hiding).
+- Added `TaskbarCreated` (`explorer.exe` restart) and `SystemEvents.PowerModeChanged` (sleep/resume) handling to reinitialize `ITaskbarList` and reapply Mode 2 taskbar hiding.
+- Hardened `MainForm` safe exit sequence with failure warning dialog, global unhandled exception logging in `Program.cs`, and Settings UI controls for hotkeys, startup, and log directory access.
+- Added xUnit unit and live Windows 10 STA tests for crash recovery, Explorer restart handling, real Win32 hotkey conflicts, logging, and startup service, plus documented compatibility verification results.
+
 ### Phase 4 - Fluent UI & Rule Engine
 - Rebuilt `MainForm` into a Fluent light-card desktop interface with left navigation rail (`窗口管理` / `自动规则` / `已隐藏` / `设置`), 4 overview cards, capsule filter/search bar, double-buffered anti-flicker tables, Lucide-style vector icons, same-process batch actions, and context menu.
 - Added `WindowRule`, `AppSettings`, `ConfigurationService` (atomic JSON persistence with corrupt/reset backups), `RuleEngine` (strict full-path auto-apply matching, manual apply, and user-override protection), and `RuleEditorForm`.

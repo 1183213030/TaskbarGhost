@@ -33,6 +33,8 @@ public sealed class WindowVisibilityManager
 
     public int HiddenWindowCount => _stateStore.HiddenWindowCount;
 
+    internal IWindowVisibilityClient VisibilityClient => _visibilityClient;
+
     public IReadOnlyList<WindowState> GetHiddenWindows() => _stateStore.GetHiddenWindows();
 
     public WindowOperationResult HideWindow(WindowInfo window)

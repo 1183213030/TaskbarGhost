@@ -34,6 +34,25 @@
 - [x] 托盘菜单补齐“暂停/启用自动规则”与“设置”入口（T010）。
 - [x] 实机截图视觉审查与回归验证：修复了顶栏右侧徽章布局、PID 列宽与退出时误覆盖 `AutoRulesEnabled` 配置的缺陷；`24 / 24` 项 xUnit 测试全部通过（0 警告、0 错误），主程序实机启动、渲染与安全退出通过。
 
+## Phase 5 验证结果
+- [x] 持久化异常恢复（`RecoveryService`）：每次隐藏/恢复操作自动同步 `recovery-state.json`，启动时按 `HWND + PID` 校验并自动恢复上次异常退出遗留窗口；恢复失败时保留记录不静默丢弃；实机 STA 模拟崩溃恢复测试通过（位置与可见性完全还原）。
+- [x] Explorer 重启与休眠恢复（T012）：监听 `TaskbarCreated` 与 `SystemEvents.PowerModeChanged`，触发后重建 `ITaskbarList` COM 并重新应用受控窗口任务栏状态，同时重挂托盘图标。
+- [x] 全局快捷键与冲突处理（`HotKeyManager`）：默认支持 `Ctrl+Alt+H` / `Ctrl+Alt+R` / `Ctrl+Alt+Shift+R` 且支持在设置页自定义；实机 Win32 快捷键注册与 `ERROR_HOTKEY_ALREADY_REGISTERED (1409)` 冲突拦截测试通过。
+- [x] 安全退出与文件日志（T011 / `LoggingService`）：按顺序停止扫描、保存配置、注销快捷键、全量恢复受控窗口（失败时记录错误日志并弹窗告警且保留恢复记录）、释放托盘图标并写入 `%LocalAppData%\TaskbarGhost\logs\taskbarghost-yyyyMMdd.log`。
+- [x] 自动化测试：`28 / 28` 项 xUnit 测试全部通过（0 警告、0 错误）。
+
+## 实机兼容性测试记录（Windows 10 22H2 x64，普通用户权限）
+
+| 应用类型 | 实测目标 | 窗口发现 | 模式二（仅隐藏任务栏） | 模式三（隐藏与恢复） | 备注 |
+|---|---|---|---|---|---|
+| 浏览器（Chromium） | Google Chrome（多窗口） | 通过（按 HWND 独立识别） | 通过（单窗口独立隐藏与恢复，ExStyle 不变） | 通过（保留最大化状态与坐标，进程保活） | 实机 MSAA 与 `WINDOWPLACEMENT` 验证 |
+| 即时通讯（Qt） | 微信 (`Weixin.exe`) | 通过 | 通过（`DeleteTab`/`AddTab` 正常，ExStyle 不变） | 机制一致（未强行中断用户聊天窗口） | 实机验证 |
+| 系统文件管理器 | Windows 文件资源管理器 (`CabinetWClass`) | 通过（已排除 `Progman`） | 通过（`DeleteTab`/`AddTab` 正常，ExStyle 不变） | 机制一致 | 实机验证 |
+| 普通 Win32 应用 | 记事本 (`notepad.exe`) | 通过 | 通过（任务栏按钮消失与复原） | 通过（`ShowCmd=1` 坐标完全还原，进程保活） | 实机 MSAA 验证 |
+| WinForms 应用 | 独立 WinForms STA 测试窗体 / `WebView2Host` | 通过 | 通过（实时集成测试） | 通过（含模拟崩溃启动恢复） | 自动化实机验证 |
+| 微软浏览器 / WPF | Microsoft Edge / 独立 WPF 应用 | 待按需启动验证 | 待按需启动验证 | 待按需启动验证 | 当前测试环境未运行，未虚构结果 |
+| 高权限 / UWP Cloaked | 管理员窗口 / `TextInputHost` | UWP Cloaked 已过滤；高权限保留进程名 | 权限不足时不提权并返回提示 | 权限不足时返回 `AccessDenied` 并保留安全边界 | 符合 `docs/SECURITY.md` |
+
 | 编号 | 测试项目 | 验收标准 | 阶段 |
 |---|---|---|---|
 | T001 | 枚举运行窗口 | 正确发现普通桌面窗口 | Phase 1 |

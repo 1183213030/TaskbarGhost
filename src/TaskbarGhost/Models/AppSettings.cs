@@ -6,13 +6,23 @@ public sealed class AppSettings
     public const int MinScanIntervalMs = 500;
     public const int MaxScanIntervalMs = 10000;
 
+    public const string DefaultHotKeyHideActive = "Ctrl+Alt+H";
+    public const string DefaultHotKeyOpenRestoreList = "Ctrl+Alt+R";
+    public const string DefaultHotKeyRestoreAll = "Ctrl+Alt+Shift+R";
+
     public bool AutoRulesEnabled { get; set; } = true;
     public int ScanIntervalMs { get; set; } = DefaultScanIntervalMs;
+    public string HotKeyHideActive { get; set; } = DefaultHotKeyHideActive;
+    public string HotKeyOpenRestoreList { get; set; } = DefaultHotKeyOpenRestoreList;
+    public string HotKeyRestoreAll { get; set; } = DefaultHotKeyRestoreAll;
     public List<WindowRule> Rules { get; set; } = new();
 
     public void Normalize()
     {
         ScanIntervalMs = Math.Clamp(ScanIntervalMs, MinScanIntervalMs, MaxScanIntervalMs);
+        HotKeyHideActive ??= DefaultHotKeyHideActive;
+        HotKeyOpenRestoreList ??= DefaultHotKeyOpenRestoreList;
+        HotKeyRestoreAll ??= DefaultHotKeyRestoreAll;
         Rules ??= new List<WindowRule>();
     }
 }
