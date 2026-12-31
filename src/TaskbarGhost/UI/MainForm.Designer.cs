@@ -59,6 +59,10 @@ partial class MainForm
     private FluentPillButton _createRuleFromWindowButton = null!;
     private DoubleBufferedDataGridView _windowGrid = null!;
     private ContextMenuStrip _windowContextMenu = null!;
+    private Panel _browserDetailPanel = null!;
+    private Label _browserDetailHeaderLabel = null!;
+    private Label _browserDetailTabsLabel = null!;
+    private FluentPillButton _focusWindowButton = null!;
 
     // Rules page
     private FluentPillButton _addRuleButton = null!;
@@ -222,7 +226,7 @@ partial class MainForm
         {
             Dock = DockStyle.Bottom,
             Height = 28,
-            Text = "v1.1.0 · x64 普通权限",
+            Text = "v1.2.0 · x64 普通权限",
             Font = UiTheme.CreateFont(8F),
             ForeColor = UiTheme.TextSecondary,
             TextAlign = ContentAlignment.MiddleLeft,
@@ -434,7 +438,7 @@ partial class MainForm
         _searchBox = new TextBox
         {
             Width = 210,
-            PlaceholderText = "搜索软件名、进程或标题...",
+            PlaceholderText = "搜索进程、标题、标签页或 URL...",
             BorderStyle = BorderStyle.FixedSingle,
             Font = UiTheme.CreateFont(9F),
             Margin = new Padding(6, 5, 0, 0)
@@ -443,12 +447,12 @@ partial class MainForm
 
         _searchScopeCombo = new ComboBox
         {
-            Width = 104,
+            Width = 118,
             DropDownStyle = ComboBoxStyle.DropDownList,
             Font = UiTheme.CreateFont(9F),
             Margin = new Padding(0, 5, 0, 0)
         };
-        _searchScopeCombo.Items.AddRange(new object[] { "全部字段", "按进程名", "按窗口标题" });
+        _searchScopeCombo.Items.AddRange(new object[] { "全部字段", "按进程名", "按窗口标题", "按标签/配置/URL" });
         _searchScopeCombo.SelectedIndex = 0;
         _searchScopeCombo.SelectedIndexChanged += (_, _) => ApplyWindowFilterToGrid();
 
@@ -512,20 +516,78 @@ partial class MainForm
             AutoGenerateColumns = false,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
         };
-        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.Title), HeaderText = "窗口标题", FillWeight = 24 });
-        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.ProcessName), HeaderText = "进程", FillWeight = 12 });
-        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ColWindowStatus", DataPropertyName = nameof(WindowListItem.WindowStatusText), HeaderText = "窗口状态", FillWeight = 9 });
-        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ColTaskbarStatus", DataPropertyName = nameof(WindowListItem.TaskbarStatusText), HeaderText = "任务栏状态", FillWeight = 13 });
-        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.ExecutablePath), HeaderText = "可执行文件路径", FillWeight = 24 });
-        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.HandleHex), HeaderText = "HWND", FillWeight = 10 });
-        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.ProcessId), HeaderText = "PID", FillWeight = 8 });
+        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.Title), HeaderText = "窗口标题", FillWeight = 22 });
+        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.ProcessName), HeaderText = "进程", FillWeight = 10 });
+        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ColBrowserDetails", DataPropertyName = nameof(WindowListItem.BrowserSummaryText), HeaderText = "配置 / 独立标签页", FillWeight = 26 });
+        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ColWindowStatus", DataPropertyName = nameof(WindowListItem.WindowStatusText), HeaderText = "窗口状态", FillWeight = 8 });
+        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ColTaskbarStatus", DataPropertyName = nameof(WindowListItem.TaskbarStatusText), HeaderText = "任务栏状态", FillWeight = 11 });
+        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.ExecutablePath), HeaderText = "可执行文件路径", FillWeight = 16 });
+        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.HandleHex), HeaderText = "HWND", FillWeight = 8 });
+        _windowGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.ProcessId), HeaderText = "PID", FillWeight = 7 });
 
         BuildWindowContextMenu();
         _windowGrid.ContextMenuStrip = _windowContextMenu;
         _windowGrid.CellMouseDown += WindowGrid_CellMouseDown;
         _windowGrid.CellFormatting += WindowGrid_CellFormatting;
 
+        _browserDetailPanel = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 66,
+            BackColor = UiTheme.SubtleSurface,
+            Padding = new Padding(12, 8, 12, 8)
+        };
+        _browserDetailPanel.Paint += (_, e) =>
+        {
+            using var pen = new Pen(UiTheme.CardBorder, 1f);
+            e.Graphics.DrawLine(pen, 0, 0, _browserDetailPanel.Width, 0);
+        };
+
+        _focusWindowButton = new FluentPillButton
+        {
+            Text = "定位窗口",
+            IconKind = VectorIconKind.ExternalLink,
+            Variant = PillButtonVariant.Secondary,
+            Size = new Size(102, 32),
+            CornerRadius = 10,
+            Dock = DockStyle.Right,
+            Margin = new Padding(8, 8, 0, 8)
+        };
+        _focusWindowButton.Click += FocusSelectedWindow_Click;
+
+        var detailTextHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 0, 10, 0)
+        };
+
+        _browserDetailHeaderLabel = new Label
+        {
+            Dock = DockStyle.Top,
+            Height = 22,
+            Font = UiTheme.CreateFont(8.5F, FontStyle.Bold),
+            ForeColor = UiTheme.TextPrimary,
+            AutoEllipsis = true,
+            Text = "选中任意窗口以查看详细信息；浏览器窗口将自动展示用户配置分组、当前地址与独立标签页列表。"
+        };
+
+        _browserDetailTabsLabel = new Label
+        {
+            Dock = DockStyle.Fill,
+            Font = UiTheme.CreateFont(8.3F),
+            ForeColor = UiTheme.TextSecondary,
+            AutoEllipsis = true,
+            Text = string.Empty
+        };
+
+        detailTextHost.Controls.Add(_browserDetailTabsLabel);
+        detailTextHost.Controls.Add(_browserDetailHeaderLabel);
+        _browserDetailPanel.Controls.Add(detailTextHost);
+        _browserDetailPanel.Controls.Add(_focusWindowButton);
+
         tableCard.Controls.Add(_windowGrid);
+        tableCard.Controls.Add(_browserDetailPanel);
         tableCard.Controls.Add(actionFlow);
         tableHost.Controls.Add(tableCard);
 
@@ -540,6 +602,9 @@ partial class MainForm
     {
         _windowContextMenu = new ContextMenuStrip();
 
+        var focusItem = new ToolStripMenuItem("定位并置前此窗口");
+        focusItem.Click += FocusSelectedWindow_Click;
+
         var hideTaskbarItem = new ToolStripMenuItem("仅隐藏任务栏按钮（保留窗口与 Alt+Tab）");
         hideTaskbarItem.Click += HideTaskbarButton_Click;
 
@@ -548,6 +613,15 @@ partial class MainForm
 
         var restoreItem = new ToolStripMenuItem("恢复此窗口正常显示");
         restoreItem.Click += RestoreSelectedButton_Click;
+
+        var profileTaskbarItem = new ToolStripMenuItem("同浏览器配置分组全部：仅隐藏任务栏按钮");
+        profileTaskbarItem.Click += BatchProfileHideTaskbar_Click;
+
+        var profileHideItem = new ToolStripMenuItem("同浏览器配置分组全部：隐藏窗口到后台");
+        profileHideItem.Click += BatchProfileHideWindow_Click;
+
+        var profileRestoreItem = new ToolStripMenuItem("同浏览器配置分组全部：恢复正常显示");
+        profileRestoreItem.Click += BatchProfileRestore_Click;
 
         var batchTaskbarItem = new ToolStripMenuItem("同进程全部：仅隐藏任务栏按钮");
         batchTaskbarItem.Click += BatchHideTaskbarButton_Click;
@@ -558,14 +632,20 @@ partial class MainForm
         var batchRestoreItem = new ToolStripMenuItem("同进程全部：恢复正常显示");
         batchRestoreItem.Click += BatchRestoreButton_Click;
 
-        var ruleItem = new ToolStripMenuItem("为此软件创建 / 编辑自动规则...");
+        var ruleItem = new ToolStripMenuItem("为此软件 / 配置创建或编辑自动规则...");
         ruleItem.Click += CreateRuleFromSelectedWindow_Click;
 
         _windowContextMenu.Items.AddRange(new ToolStripItem[]
         {
+            focusItem,
+            new ToolStripSeparator(),
             hideTaskbarItem,
             hideWindowItem,
             restoreItem,
+            new ToolStripSeparator(),
+            profileTaskbarItem,
+            profileHideItem,
+            profileRestoreItem,
             new ToolStripSeparator(),
             batchTaskbarItem,
             batchHideItem,
@@ -728,11 +808,12 @@ partial class MainForm
             AutoGenerateColumns = false,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
         };
-        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.ProcessName), HeaderText = "软件 / 进程名", FillWeight = 16 });
-        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.ModeDisplayText), HeaderText = "管理模式", FillWeight = 14 });
-        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.StatusDisplayText), HeaderText = "状态", FillWeight = 10 });
-        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.AutoApplyDisplayText), HeaderText = "触发方式", FillWeight = 12 });
-        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.ExecutablePath), HeaderText = "完整可执行文件路径", FillWeight = 48 });
+        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.ProcessName), HeaderText = "软件 / 进程名", FillWeight = 14 });
+        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.ModeDisplayText), HeaderText = "管理模式", FillWeight = 12 });
+        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.ScopeFilterDisplayText), HeaderText = "配置 / 标签匹配范围", FillWeight = 22 });
+        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.StatusDisplayText), HeaderText = "状态", FillWeight = 9 });
+        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.AutoApplyDisplayText), HeaderText = "触发方式", FillWeight = 11 });
+        _rulesGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowRule.ExecutablePath), HeaderText = "完整可执行文件路径", FillWeight = 32 });
         _rulesGrid.SelectionChanged += (_, _) => UpdateRuleActionButtonStates();
         _rulesGrid.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) EditRuleButton_Click(this, EventArgs.Empty); };
 

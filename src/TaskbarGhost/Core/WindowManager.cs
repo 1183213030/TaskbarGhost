@@ -80,10 +80,10 @@ public sealed class WindowManager : IDisposable
             _taskbarManager.TaskbarListClient);
     }
 
-    public IReadOnlyList<WindowInfo> DiscoverVisibleWindows()
+    public IReadOnlyList<WindowInfo> DiscoverVisibleWindows(bool forceRefreshBrowserTabs = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _discoveryService.DiscoverWindows();
+        return _discoveryService.DiscoverWindows(forceRefreshBrowserTabs);
     }
 
     public IReadOnlyList<WindowState> GetHiddenWindows() => _visibilityManager.GetHiddenWindows();
@@ -255,6 +255,96 @@ public sealed class WindowManager : IDisposable
         }
 
         return results;
+    }
+
+    public bool FocusWindow(nint windowHandle)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (windowHandle == nint.Zero || !_taskbarManager.WindowInspector.IsWindow(windowHandle))
+        {
+            return false;
+        }
+
+        if (!_visibilityManager.VisibilityClient.IsWindowVisible(windowHandle))
+        {
+            var restored = RestoreWindow(windowHandle);
+            if (!restored.IsSuccess)
+            {
+                return false;
+            }
+        }
+        else if (_visibilityManager.VisibilityClient.IsIconic(windowHandle))
+        {
+            _visibilityManager.VisibilityClient.ShowWindow(windowHandle, TaskbarGhost.Native.NativeConstants.SwRestore, out _);
+        }
+
+        return _visibilityManager.VisibilityClient.SetForegroundWindow(windowHandle);
+    }
+
+    public IReadOnlyList<WindowOperationResult> HideProfileTaskbarButtons(WindowInfo anchor, IEnumerable<WindowInfo> windows)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(anchor);
+        ArgumentNullException.ThrowIfNull(windows);
+
+        var results = new List<WindowOperationResult>();
+        foreach (var window in windows.Where(w => IsSameProfileGroup(anchor, w)))
+        {
+            results.Add(HideTaskbarButton(window));
+        }
+
+        return results;
+    }
+
+    public IReadOnlyList<WindowOperationResult> HideProfileWindows(WindowInfo anchor, IEnumerable<WindowInfo> windows)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(anchor);
+        ArgumentNullException.ThrowIfNull(windows);
+
+        var results = new List<WindowOperationResult>();
+        foreach (var window in windows.Where(w => IsSameProfileGroup(anchor, w)))
+        {
+            results.Add(HideWindow(window));
+        }
+
+        return results;
+    }
+
+    public IReadOnlyList<WindowOperationResult> RestoreProfileWindows(WindowInfo anchor, IEnumerable<WindowInfo> currentWindows)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(anchor);
+        ArgumentNullException.ThrowIfNull(currentWindows);
+
+        var matchingHandles = new HashSet<nint>(currentWindows.Where(w => IsSameProfileGroup(anchor, w)).Select(static w => w.Handle));
+        var results = new List<WindowOperationResult>();
+        foreach (var state in _stateStore.GetAll().Where(s => matchingHandles.Contains(s.Handle)))
+        {
+            results.Add(RestoreManagedWindow(state.Handle));
+        }
+
+        return results;
+    }
+
+    internal static bool IsSameProfileGroup(WindowInfo anchor, WindowInfo candidate)
+    {
+        if (anchor.ProcessId != candidate.ProcessId)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(anchor.AppUserModelId))
+        {
+            return string.Equals(anchor.AppUserModelId, candidate.AppUserModelId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (!string.IsNullOrWhiteSpace(anchor.ProfileName))
+        {
+            return string.Equals(anchor.ProfileName, candidate.ProfileName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return true;
     }
 
     public IReadOnlyList<WindowOperationResult> RestoreProcessWindows(uint processId)

@@ -2,6 +2,14 @@
 
 All notable changes to **TaskbarGhost** will be documented in this file.
 
+## [1.2.0] - 2026-12-31
+
+### Added
+- Added browser profile (`AppUserModelID` / `RelaunchDisplayName` via `SHGetPropertyStoreForWindow`), active URL, and independent open tab list extraction (`BrowserTabInspector` via native UI Automation skipping web content DOMs, with 2.5s smart cache).
+- Added **配置 / 独立标签页** column in `MainForm`, bottom selected-window detail bar listing all tabs & URL, one-click **定位窗口** button, search by tab/profile/URL, and right-click batch actions scoped to the same browser profile group.
+- Extended `WindowRule`, `RuleEngine`, and `RuleEditorForm` with optional `ProfileFilter` and `TitleOrTabKeyword` matching (matching window title, active URL, or any open background tab inside the browser window, with specificity priority).
+- Added unit and live Chrome tab/profile discovery tests (`32 / 32` tests passing).
+
 ## [1.1.0] - 2026-12-31
 
 ### Added

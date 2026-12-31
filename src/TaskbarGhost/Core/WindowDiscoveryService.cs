@@ -20,15 +20,17 @@ public sealed class WindowDiscoveryService
     };
 
     private readonly uint _currentProcessId;
+    private readonly IBrowserTabInspector _browserTabInspector;
 
     public WindowDiscoveryService()
-        : this((uint)Environment.ProcessId)
+        : this((uint)Environment.ProcessId, new BrowserTabInspector())
     {
     }
 
-    internal WindowDiscoveryService(uint currentProcessId)
+    internal WindowDiscoveryService(uint currentProcessId, IBrowserTabInspector? browserTabInspector = null)
     {
         _currentProcessId = currentProcessId;
+        _browserTabInspector = browserTabInspector ?? new BrowserTabInspector();
     }
 
     public WindowInfo? TryGetForegroundWindow()
@@ -39,17 +41,17 @@ public sealed class WindowDiscoveryService
             return null;
         }
 
-        return TryInspectWindow(foregroundHandle, NativeMethods.GetShellWindow());
+        return TryInspectWindow(foregroundHandle, NativeMethods.GetShellWindow(), forceRefreshBrowserTabs: false);
     }
 
-    public IReadOnlyList<WindowInfo> DiscoverWindows()
+    public IReadOnlyList<WindowInfo> DiscoverWindows(bool forceRefreshBrowserTabs = false)
     {
         var windows = new List<WindowInfo>();
         var shellWindow = NativeMethods.GetShellWindow();
 
         NativeMethods.EnumWindows((windowHandle, _) =>
         {
-            var info = TryInspectWindow(windowHandle, shellWindow);
+            var info = TryInspectWindow(windowHandle, shellWindow, forceRefreshBrowserTabs);
             if (info is not null)
             {
                 windows.Add(info);
@@ -57,6 +59,8 @@ public sealed class WindowDiscoveryService
 
             return true;
         }, nint.Zero);
+
+        _browserTabInspector.PruneCache(windows.Select(static w => w.Handle));
 
         windows.Sort(static (left, right) =>
         {
@@ -66,6 +70,12 @@ public sealed class WindowDiscoveryService
                 return processComparison;
             }
 
+            var profileComparison = StringComparer.OrdinalIgnoreCase.Compare(left.ProfileName, right.ProfileName);
+            if (profileComparison != 0)
+            {
+                return profileComparison;
+            }
+
             var titleComparison = StringComparer.OrdinalIgnoreCase.Compare(left.Title, right.Title);
             return titleComparison != 0 ? titleComparison : left.Handle.CompareTo(right.Handle);
         });
@@ -73,7 +83,7 @@ public sealed class WindowDiscoveryService
         return windows;
     }
 
-    private WindowInfo? TryInspectWindow(nint windowHandle, nint shellWindow)
+    private WindowInfo? TryInspectWindow(nint windowHandle, nint shellWindow, bool forceRefreshBrowserTabs)
     {
         if (windowHandle == nint.Zero ||
             windowHandle == shellWindow ||
@@ -110,13 +120,28 @@ public sealed class WindowDiscoveryService
             return null;
         }
 
+        BrowserWindowDetails? browserDetails = null;
+        if (_browserTabInspector.IsSupportedBrowser(processInfo.Value.ProcessName))
+        {
+            var inspected = _browserTabInspector.Inspect(
+                windowHandle,
+                processInfo.Value.ProcessName,
+                title,
+                forceRefreshBrowserTabs);
+            if (inspected.HasDetails)
+            {
+                browserDetails = inspected;
+            }
+        }
+
         return new WindowInfo(
             windowHandle,
             processId,
             processInfo.Value.ProcessName,
             processInfo.Value.ExecutablePath,
             title,
-            className);
+            className,
+            browserDetails);
     }
 
     internal static bool ShouldIncludeWindow(
