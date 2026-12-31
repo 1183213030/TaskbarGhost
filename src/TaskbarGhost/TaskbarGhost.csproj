@@ -17,4 +17,8 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="TaskbarGhost.Tests" />
+  </ItemGroup>
+
 </Project>
