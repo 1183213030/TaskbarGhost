@@ -2,6 +2,15 @@
 
 All notable changes to **TaskbarGhost** will be documented in this file.
 
+## [1.4.0] - 2026-12-31
+
+### Changed & Added
+- Switched default `Ctrl+Alt+H` hotkey action to **TaskbarOnly** (window stays visible on desktop while only its taskbar icon is hidden; configurable back to `HideWindow` in Settings).
+- Updated **Quick-Open Popup (`Ctrl+Alt+R`)**, double-click rows, and **无任务栏 / 隐藏** view so opening/focusing a `TaskbarOnly` window brings it to the foreground (restoring from minimized if needed) **while keeping its taskbar icon hidden**, separating `置前打开` from explicit `恢复任务栏`.
+- Added **无任务栏窗口（点击置前）** submenu to `TrayContextMenu` for one-click access to taskbar-hidden windows without restoring their taskbar icons.
+- Added header **隐藏自身任务栏** button using `ITaskbarList.DeleteTab(Handle)` (keeps TaskbarGhost visible and Alt+Tab eligible without recreating the window handle or dropping registered hotkeys), plus `OnHandleCreated` hotkey re-registration safety.
+- Added unit test verifying minimized `TaskbarOnly` window activation preserves hidden taskbar icon state (`35 / 35` tests passing).
+
 ## [1.3.0] - 2026-12-31
 
 ### Added

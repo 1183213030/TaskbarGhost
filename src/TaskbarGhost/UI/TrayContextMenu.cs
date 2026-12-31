@@ -10,9 +10,11 @@ public sealed class TrayContextMenu : IDisposable
     private const string EmbeddedIconResourceName = "TaskbarGhost.Resources.TaskbarGhost.ico";
 
     private readonly Func<IReadOnlyList<WindowState>> _getHiddenWindows;
+    private readonly Func<IReadOnlyList<WindowState>> _getTaskbarOnlyWindows;
     private readonly NotifyIcon _notifyIcon;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _toggleVisibilityItem;
+    private readonly ToolStripMenuItem _taskbarOnlyWindowsItem;
     private readonly ToolStripMenuItem _hiddenWindowsItem;
     private readonly ToolStripMenuItem _restoreAllItem;
     private readonly ToolStripMenuItem _toggleAutoRulesItem;
@@ -21,19 +23,24 @@ public sealed class TrayContextMenu : IDisposable
     private bool _mainWindowVisible = true;
     private bool _disposed;
 
-    public TrayContextMenu(Func<IReadOnlyList<WindowState>> getHiddenWindows)
+    public TrayContextMenu(
+        Func<IReadOnlyList<WindowState>> getHiddenWindows,
+        Func<IReadOnlyList<WindowState>>? getTaskbarOnlyWindows = null)
     {
         _getHiddenWindows = getHiddenWindows ?? throw new ArgumentNullException(nameof(getHiddenWindows));
+        _getTaskbarOnlyWindows = getTaskbarOnlyWindows ?? (static () => Array.Empty<WindowState>());
         _trayIcon = CreateAppIcon();
 
         _menu = new ContextMenuStrip();
         _menu.Opening += (_, _) => RebuildHiddenWindowsMenu();
 
-        var quickOpenItem = new ToolStripMenuItem("快速打开隐藏窗口 (Ctrl+Alt+R)");
+        var quickOpenItem = new ToolStripMenuItem("快速切换 / 打开窗口 (Ctrl+Alt+R)");
         quickOpenItem.Click += (_, _) => QuickRestoreRequested?.Invoke(this, EventArgs.Empty);
 
         _toggleVisibilityItem = new ToolStripMenuItem("隐藏主界面到托盘");
         _toggleVisibilityItem.Click += (_, _) => ToggleMainWindowRequested?.Invoke(this, EventArgs.Empty);
+
+        _taskbarOnlyWindowsItem = new ToolStripMenuItem("无任务栏窗口（点击置前）");
 
         _hiddenWindowsItem = new ToolStripMenuItem("已隐藏窗口");
 
@@ -51,6 +58,7 @@ public sealed class TrayContextMenu : IDisposable
 
         _menu.Items.Add(quickOpenItem);
         _menu.Items.Add(_toggleVisibilityItem);
+        _menu.Items.Add(_taskbarOnlyWindowsItem);
         _menu.Items.Add(_hiddenWindowsItem);
         _menu.Items.Add(_restoreAllItem);
         _menu.Items.Add(_toggleAutoRulesItem);
@@ -72,6 +80,7 @@ public sealed class TrayContextMenu : IDisposable
 
     public event EventHandler? QuickRestoreRequested;
     public event EventHandler? ToggleMainWindowRequested;
+    public event EventHandler<nint>? FocusTaskbarOnlyWindowRequested;
     public event EventHandler<nint>? RestoreWindowRequested;
     public event EventHandler? RestoreAllRequested;
     public event EventHandler? ToggleAutoRulesRequested;
@@ -90,6 +99,7 @@ public sealed class TrayContextMenu : IDisposable
         }
     }
 
+    internal ToolStripMenuItem TaskbarOnlyWindowsMenuItem => _taskbarOnlyWindowsItem;
     internal ToolStripMenuItem HiddenWindowsMenuItem => _hiddenWindowsItem;
     internal ToolStripMenuItem ToggleAutoRulesMenuItem => _toggleAutoRulesItem;
     internal ToolStripMenuItem ToggleVisibilityMenuItem => _toggleVisibilityItem;
@@ -129,6 +139,24 @@ public sealed class TrayContextMenu : IDisposable
         if (_disposed)
         {
             return;
+        }
+
+        _taskbarOnlyWindowsItem.DropDownItems.Clear();
+        var taskbarOnlyWindows = _getTaskbarOnlyWindows();
+        if (taskbarOnlyWindows.Count == 0)
+        {
+            _taskbarOnlyWindowsItem.DropDownItems.Add(new ToolStripMenuItem("暂无无任务栏窗口") { Enabled = false });
+        }
+        else
+        {
+            foreach (var state in taskbarOnlyWindows)
+            {
+                var handle = state.Handle;
+                var label = FormatTaskbarOnlyWindowLabel(state);
+                var item = new ToolStripMenuItem(label);
+                item.Click += (_, _) => FocusTaskbarOnlyWindowRequested?.Invoke(this, handle);
+                _taskbarOnlyWindowsItem.DropDownItems.Add(item);
+            }
         }
 
         _hiddenWindowsItem.DropDownItems.Clear();
@@ -171,6 +199,14 @@ public sealed class TrayContextMenu : IDisposable
             ? state.Title
             : $"{state.Title[..(MaxTitleLength - 3)]}...";
         return $"{state.ProcessName} - {title}（恢复）";
+    }
+
+    internal static string FormatTaskbarOnlyWindowLabel(WindowState state)
+    {
+        var title = state.Title.Length <= MaxTitleLength
+            ? state.Title
+            : $"{state.Title[..(MaxTitleLength - 3)]}...";
+        return $"{state.ProcessName} - {title}（置前）";
     }
 
     internal static Icon CreateAppIcon()

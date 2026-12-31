@@ -24,6 +24,7 @@ partial class MainForm
     // Header
     private Label _pageTitleLabel = null!;
     private Label _autoRulesStatusBadge = null!;
+    private FluentPillButton _headerToggleSelfTaskbarButton = null!;
     private FluentPillButton _headerHideToTrayButton = null!;
     private FluentPillButton _headerRestoreAllButton = null!;
     private FluentPillButton _sidebarExitButton = null!;
@@ -73,6 +74,7 @@ partial class MainForm
     private DoubleBufferedDataGridView _rulesGrid = null!;
 
     // Hidden recovery page
+    private FluentPillButton _hiddenPageFocusButton = null!;
     private FluentPillButton _hiddenPageRestoreButton = null!;
     private FluentPillButton _hiddenPageRestoreAllButton = null!;
     private DoubleBufferedDataGridView _hiddenGrid = null!;
@@ -83,6 +85,7 @@ partial class MainForm
     private FluentToggleSwitch _closeToTrayToggle = null!;
     private FluentToggleSwitch _minimizeToTrayToggle = null!;
     private FluentToggleSwitch _hideSelfTaskbarToggle = null!;
+    private ComboBox _hotKeyHideModeCombo = null!;
     private NumericUpDown _scanIntervalInput = null!;
     private TextBox _hotKeyHideActiveBox = null!;
     private TextBox _hotKeyOpenRestoreBox = null!;
@@ -197,7 +200,7 @@ partial class MainForm
 
         _navWindowsButton = CreateNavButton("窗口管理", VectorIconKind.AppWindow, true);
         _navRulesButton = CreateNavButton("自动规则", VectorIconKind.Sliders, false);
-        _navHiddenButton = CreateNavButton("已隐藏", VectorIconKind.EyeOff, false);
+        _navHiddenButton = CreateNavButton("无任务栏 / 隐藏", VectorIconKind.EyeOff, false);
         _navSettingsButton = CreateNavButton("设置", VectorIconKind.Settings, false);
 
         _navWindowsButton.Click += (_, _) => SwitchPage(NavPage.Windows);
@@ -231,7 +234,7 @@ partial class MainForm
         {
             Dock = DockStyle.Bottom,
             Height = 28,
-            Text = "v1.3.0 · x64 普通权限",
+            Text = "v1.4.0 · x64 普通权限",
             Font = UiTheme.CreateFont(8F),
             ForeColor = UiTheme.TextSecondary,
             TextAlign = ContentAlignment.MiddleLeft,
@@ -291,22 +294,32 @@ partial class MainForm
             Padding = new Padding(0, 5, 0, 0)
         };
 
+        _headerToggleSelfTaskbarButton = new FluentPillButton
+        {
+            Text = "隐藏自身任务栏",
+            IconKind = VectorIconKind.AppWindow,
+            Variant = PillButtonVariant.Secondary,
+            Size = new Size(138, 34),
+            Margin = new Padding(8, 0, 0, 0)
+        };
+        _headerToggleSelfTaskbarButton.Click += HeaderToggleSelfTaskbarButton_Click;
+
         _headerHideToTrayButton = new FluentPillButton
         {
             Text = "隐藏到托盘",
             IconKind = VectorIconKind.EyeOff,
             Variant = PillButtonVariant.Secondary,
-            Size = new Size(122, 34),
+            Size = new Size(116, 34),
             Margin = new Padding(8, 0, 0, 0)
         };
         _headerHideToTrayButton.Click += (_, _) => HideToTray();
 
         _headerRestoreAllButton = new FluentPillButton
         {
-            Text = "恢复全部窗口",
+            Text = "恢复全部",
             IconKind = VectorIconKind.RotateCcw,
             Variant = PillButtonVariant.Secondary,
-            Size = new Size(134, 34),
+            Size = new Size(106, 34),
             Margin = new Padding(8, 0, 0, 0)
         };
         _headerRestoreAllButton.Click += RestoreAllButton_Click;
@@ -318,12 +331,13 @@ partial class MainForm
             ForeColor = Color.FromArgb(21, 128, 61),
             BackColor = UiTheme.SuccessSoftGreen,
             AutoSize = false,
-            Size = new Size(124, 28),
+            Size = new Size(116, 28),
             TextAlign = ContentAlignment.MiddleCenter,
             Margin = new Padding(0, 3, 0, 0)
         };
 
         headerRightFlow.Controls.Add(_headerHideToTrayButton);
+        headerRightFlow.Controls.Add(_headerToggleSelfTaskbarButton);
         headerRightFlow.Controls.Add(_headerRestoreAllButton);
         headerRightFlow.Controls.Add(_autoRulesStatusBadge);
 
@@ -852,12 +866,23 @@ partial class MainForm
             BackColor = Color.Transparent
         };
 
+        _hiddenPageFocusButton = new FluentPillButton
+        {
+            Text = "置前打开（保持无任务栏）",
+            IconKind = VectorIconKind.ExternalLink,
+            Variant = PillButtonVariant.Primary,
+            Size = new Size(188, 32),
+            CornerRadius = 10,
+            Margin = new Padding(0, 0, 8, 0)
+        };
+        _hiddenPageFocusButton.Click += HiddenPageFocusButton_Click;
+
         _hiddenPageRestoreButton = new FluentPillButton
         {
-            Text = "恢复选中窗口",
+            Text = "恢复任务栏图标",
             IconKind = VectorIconKind.RotateCcw,
-            Variant = PillButtonVariant.Primary,
-            Size = new Size(126, 32),
+            Variant = PillButtonVariant.Secondary,
+            Size = new Size(136, 32),
             CornerRadius = 10,
             Margin = new Padding(0, 0, 8, 0)
         };
@@ -873,6 +898,7 @@ partial class MainForm
         };
         _hiddenPageRestoreAllButton.Click += RestoreAllButton_Click;
 
+        actionFlow.Controls.Add(_hiddenPageFocusButton);
         actionFlow.Controls.Add(_hiddenPageRestoreButton);
         actionFlow.Controls.Add(_hiddenPageRestoreAllButton);
 
@@ -889,7 +915,7 @@ partial class MainForm
         _hiddenGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.ExecutablePath), HeaderText = "可执行文件路径", FillWeight = 26 });
         _hiddenGrid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = nameof(WindowListItem.HandleHex), HeaderText = "HWND", FillWeight = 10 });
         _hiddenGrid.SelectionChanged += (_, _) => UpdateHiddenPageButtonStates();
-        _hiddenGrid.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) HiddenPageRestoreButton_Click(this, EventArgs.Empty); };
+        _hiddenGrid.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) HiddenPageFocusButton_Click(this, EventArgs.Empty); };
 
         card.Controls.Add(_hiddenGrid);
         card.Controls.Add(actionFlow);
@@ -974,25 +1000,35 @@ partial class MainForm
         });
 
         // Card 2: Global Hotkeys
-        var hotKeyCard = new RoundedCardPanel { Size = new Size(760, 246), Margin = new Padding(0, 0, 0, 12) };
+        var hotKeyCard = new RoundedCardPanel { Size = new Size(760, 286), Margin = new Padding(0, 0, 0, 12) };
         var hotKeyTitle = new Label { Text = "全局快捷键与冲突处理", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
-        var hk1Label = new Label { Text = "隐藏当前活动窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 52), AutoSize = true };
+        var hk1Label = new Label { Text = "快捷隐藏当前窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 52), AutoSize = true };
         _hotKeyHideActiveBox = new TextBox { Location = new Point(172, 48), Width = 180, Text = AppSettings.DefaultHotKeyHideActive };
 
-        var hk2Label = new Label { Text = "快速打开隐藏窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 88), AutoSize = true };
-        _hotKeyOpenRestoreBox = new TextBox { Location = new Point(172, 84), Width = 180, Text = AppSettings.DefaultHotKeyOpenRestoreList };
+        var hkModeLabel = new Label { Text = "快捷隐藏默认模式：", ForeColor = UiTheme.TextSecondary, Location = new Point(372, 52), AutoSize = true };
+        _hotKeyHideModeCombo = new ComboBox
+        {
+            Location = new Point(502, 48),
+            Width = 236,
+            DropDownStyle = ComboBoxStyle.DropDownList
+        };
+        _hotKeyHideModeCombo.Items.AddRange(new object[] { "仅隐藏任务栏图标（推荐，窗口保持显示）", "完全隐藏窗口到后台" });
+        _hotKeyHideModeCombo.SelectedIndex = 0;
 
-        var hk3Label = new Label { Text = "恢复全部受控窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 124), AutoSize = true };
-        _hotKeyRestoreAllBox = new TextBox { Location = new Point(172, 120), Width = 180, Text = AppSettings.DefaultHotKeyRestoreAll };
+        var hk2Label = new Label { Text = "快速切换无任务栏窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 92), AutoSize = true };
+        _hotKeyOpenRestoreBox = new TextBox { Location = new Point(172, 88), Width = 180, Text = AppSettings.DefaultHotKeyOpenRestoreList };
 
-        var hk4Label = new Label { Text = "显示/隐藏主界面：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 160), AutoSize = true };
-        _hotKeyToggleMainBox = new TextBox { Location = new Point(172, 156), Width = 180, Text = AppSettings.DefaultHotKeyToggleMainWindow };
+        var hk3Label = new Label { Text = "恢复全部受控窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 132), AutoSize = true };
+        _hotKeyRestoreAllBox = new TextBox { Location = new Point(172, 128), Width = 180, Text = AppSettings.DefaultHotKeyRestoreAll };
+
+        var hk4Label = new Label { Text = "显示/隐藏主界面：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 172), AutoSize = true };
+        _hotKeyToggleMainBox = new TextBox { Location = new Point(172, 168), Width = 180, Text = AppSettings.DefaultHotKeyToggleMainWindow };
 
         _saveHotKeysButton = new FluentPillButton
         {
             Text = "保存并应用快捷键",
             Variant = PillButtonVariant.Primary,
-            Location = new Point(372, 153),
+            Location = new Point(372, 165),
             Size = new Size(150, 32),
             CornerRadius = 10
         };
@@ -1000,15 +1036,15 @@ partial class MainForm
 
         _hotKeyStatusLabel = new Label
         {
-            Location = new Point(18, 196),
-            Size = new Size(720, 38),
+            Location = new Point(18, 214),
+            Size = new Size(720, 56),
             ForeColor = UiTheme.TextSecondary,
             Text = "格式示例：Ctrl+Alt+H、Ctrl+Alt+R、Ctrl+Alt+T（留空则禁用该项）"
         };
 
         hotKeyCard.Controls.AddRange(new Control[]
         {
-            hotKeyTitle, hk1Label, _hotKeyHideActiveBox,
+            hotKeyTitle, hk1Label, _hotKeyHideActiveBox, hkModeLabel, _hotKeyHideModeCombo,
             hk2Label, _hotKeyOpenRestoreBox,
             hk3Label, _hotKeyRestoreAllBox,
             hk4Label, _hotKeyToggleMainBox,
