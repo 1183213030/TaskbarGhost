@@ -8,6 +8,8 @@ internal sealed class RuleEditorForm : Form
     private readonly ComboBox _runningAppCombo;
     private readonly TextBox _processNameBox;
     private readonly TextBox _executablePathBox;
+    private readonly TextBox _profileFilterBox;
+    private readonly TextBox _titleOrTabKeywordBox;
     private readonly ComboBox _modeCombo;
     private readonly CheckBox _enabledCheckBox;
     private readonly CheckBox _autoApplyCheckBox;
@@ -19,9 +21,10 @@ internal sealed class RuleEditorForm : Form
     {
         _ruleId = existingRule?.Id ?? Guid.NewGuid().ToString("N");
         _runningApps = runningWindows
-            .GroupBy(static w => string.IsNullOrWhiteSpace(w.ExecutablePath) ? w.ProcessName : w.ExecutablePath, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(static w => $"{(string.IsNullOrWhiteSpace(w.ExecutablePath) ? w.ProcessName : w.ExecutablePath)}|{w.ProfileName}", StringComparer.OrdinalIgnoreCase)
             .Select(static g => g.First())
             .OrderBy(static w => w.ProcessName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static w => w.ProfileName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         Text = existingRule is null ? "新建软件规则" : "编辑软件规则";
@@ -31,16 +34,16 @@ internal sealed class RuleEditorForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(560, 390);
+        ClientSize = new Size(560, 466);
 
         var card = new RoundedCardPanel
         {
             Location = new Point(16, 16),
-            Size = new Size(528, 310),
+            Size = new Size(528, 386),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
         };
 
-        var pickerLabel = new Label { Text = "从正在运行的软件快速选择", Location = new Point(18, 16), AutoSize = true, ForeColor = UiTheme.TextSecondary };
+        var pickerLabel = new Label { Text = "从正在运行的软件 / 浏览器配置快速选择", Location = new Point(18, 16), AutoSize = true, ForeColor = UiTheme.TextSecondary };
         _runningAppCombo = new ComboBox
         {
             Location = new Point(18, 38),
@@ -50,8 +53,9 @@ internal sealed class RuleEditorForm : Form
         _runningAppCombo.Items.Add("（手动输入或浏览可执行文件）");
         foreach (var app in _runningApps)
         {
+            var profileSuffix = string.IsNullOrWhiteSpace(app.ProfileName) ? string.Empty : $" [{app.ProfileName}]";
             var pathSuffix = string.IsNullOrWhiteSpace(app.ExecutablePath) ? "（路径不可读）" : app.ExecutablePath;
-            _runningAppCombo.Items.Add($"{app.ProcessName}  -  {pathSuffix}");
+            _runningAppCombo.Items.Add($"{app.ProcessName}{profileSuffix}  -  {pathSuffix}");
         }
         _runningAppCombo.SelectedIndex = 0;
         _runningAppCombo.SelectedIndexChanged += RunningAppCombo_SelectedIndexChanged;
@@ -96,10 +100,26 @@ internal sealed class RuleEditorForm : Form
         };
         browseButton.Click += BrowseButton_Click;
 
+        var profileLabel = new Label { Text = "浏览器配置名筛选（可选，如 xi / lin / Profile2）", Location = new Point(18, 198), AutoSize = true, ForeColor = UiTheme.TextSecondary };
+        _profileFilterBox = new TextBox
+        {
+            Location = new Point(18, 220),
+            Size = new Size(236, 26),
+            Text = existingRule?.ProfileFilter ?? string.Empty
+        };
+
+        var tabKeywordLabel = new Label { Text = "标题 / 标签页 / URL 关键词（可选）", Location = new Point(268, 198), AutoSize = true, ForeColor = UiTheme.TextSecondary };
+        _titleOrTabKeywordBox = new TextBox
+        {
+            Location = new Point(268, 220),
+            Size = new Size(242, 26),
+            Text = existingRule?.TitleOrTabKeyword ?? string.Empty
+        };
+
         _enabledCheckBox = new CheckBox
         {
             Text = "启用此规则",
-            Location = new Point(18, 202),
+            Location = new Point(18, 264),
             AutoSize = true,
             Checked = existingRule?.Enabled ?? true
         };
@@ -107,15 +127,15 @@ internal sealed class RuleEditorForm : Form
         _autoApplyCheckBox = new CheckBox
         {
             Text = "发现新窗口时自动应用（需校验完整路径）",
-            Location = new Point(140, 202),
+            Location = new Point(140, 264),
             AutoSize = true,
             Checked = existingRule?.AutoApply ?? true
         };
 
         _validationLabel = new Label
         {
-            Location = new Point(18, 240),
-            Size = new Size(492, 52),
+            Location = new Point(18, 302),
+            Size = new Size(492, 68),
             ForeColor = UiTheme.DangerRed,
             Text = string.Empty
         };
@@ -126,6 +146,8 @@ internal sealed class RuleEditorForm : Form
             procLabel, _processNameBox,
             modeLabel, _modeCombo,
             pathLabel, _executablePathBox, browseButton,
+            profileLabel, _profileFilterBox,
+            tabKeywordLabel, _titleOrTabKeywordBox,
             _enabledCheckBox, _autoApplyCheckBox,
             _validationLabel
         });
@@ -134,7 +156,7 @@ internal sealed class RuleEditorForm : Form
         {
             Text = "保存规则",
             Variant = PillButtonVariant.Primary,
-            Location = new Point(340, 340),
+            Location = new Point(340, 416),
             Size = new Size(98, 34),
             CornerRadius = 16
         };
@@ -144,7 +166,7 @@ internal sealed class RuleEditorForm : Form
         {
             Text = "取消",
             Variant = PillButtonVariant.Secondary,
-            Location = new Point(448, 340),
+            Location = new Point(448, 416),
             Size = new Size(96, 34),
             CornerRadius = 16
         };
@@ -172,6 +194,7 @@ internal sealed class RuleEditorForm : Form
         var selected = _runningApps[index];
         _processNameBox.Text = selected.ProcessName;
         _executablePathBox.Text = selected.ExecutablePath;
+        _profileFilterBox.Text = selected.ProfileName;
         _validationLabel.Text = string.Empty;
     }
 
@@ -229,6 +252,8 @@ internal sealed class RuleEditorForm : Form
             Id = _ruleId,
             ProcessName = processName,
             ExecutablePath = executablePath,
+            ProfileFilter = _profileFilterBox.Text.Trim(),
+            TitleOrTabKeyword = _titleOrTabKeywordBox.Text.Trim(),
             Mode = mode,
             Enabled = _enabledCheckBox.Checked,
             AutoApply = _autoApplyCheckBox.Checked

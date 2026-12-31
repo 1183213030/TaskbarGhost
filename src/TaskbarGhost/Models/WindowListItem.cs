@@ -11,6 +11,14 @@ public sealed record WindowListItem(
     public string ExecutablePath => Window.ExecutablePath;
     public string Title => Window.Title;
     public string ClassName => Window.ClassName;
+    public string ProfileName => Window.ProfileName;
+    public string AppUserModelId => Window.AppUserModelId;
+    public string ActiveUrl => Window.ActiveUrl;
+    public IReadOnlyList<string> BrowserTabs => Window.BrowserTabs;
+    public bool HasBrowserDetails => Window.HasBrowserDetails;
+
+    public string BrowserSummaryText =>
+        string.IsNullOrWhiteSpace(Window.BrowserSummaryText) ? "—" : Window.BrowserSummaryText;
 
     public string WindowStatusText => DisplayMode == WindowDisplayMode.HideWindow ? "已隐藏" : "显示";
 

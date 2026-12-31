@@ -412,7 +412,82 @@ public partial class MainForm : Form
         }
     }
 
-    private void RefreshButton_Click(object? sender, EventArgs e) => RefreshWindowsSync(actionMessage: "窗口列表已刷新。");
+    private void RefreshButton_Click(object? sender, EventArgs e) =>
+        RefreshWindowsSync(actionMessage: "窗口列表与浏览器标签页已刷新。", forceRefreshBrowserTabs: true);
+
+    private void FocusSelectedWindow_Click(object? sender, EventArgs e)
+    {
+        var selected = GetSelectedWindowItem();
+        if (selected is null)
+        {
+            return;
+        }
+
+        var focused = _windowManager.FocusWindow(selected.Handle);
+        SetStatus(focused
+            ? $"已定位并激活窗口：{selected.Title} ({selected.HandleHex})"
+            : $"无法定位窗口：{selected.Title} ({selected.HandleHex})");
+    }
+
+    private void BatchProfileHideTaskbar_Click(object? sender, EventArgs e)
+    {
+        var selected = GetSelectedWindowItem();
+        if (selected is null)
+        {
+            return;
+        }
+
+        var visibleWindows = _allCurrentWindows.Select(static item => item.Window).ToList();
+        foreach (var w in visibleWindows.Where(w => WindowManager.IsSameProfileGroup(selected.Window, w)))
+        {
+            _ruleEngine.ClearUserOverride(w.Handle);
+        }
+
+        var results = _windowManager.HideProfileTaskbarButtons(selected.Window, visibleWindows);
+        var changed = results.Count(static r => r.ChangedState);
+        var groupName = string.IsNullOrWhiteSpace(selected.ProfileName) ? selected.ProcessName : $"{selected.ProcessName} [{selected.ProfileName}]";
+        RefreshWindowsSync(selected.Handle, $"配置分组 {groupName} 批量隐藏任务栏完成（变更 {changed} / {results.Count} 个窗口）。");
+    }
+
+    private void BatchProfileHideWindow_Click(object? sender, EventArgs e)
+    {
+        var selected = GetSelectedWindowItem();
+        if (selected is null)
+        {
+            return;
+        }
+
+        var visibleWindows = _allCurrentWindows.Select(static item => item.Window).ToList();
+        foreach (var w in visibleWindows.Where(w => WindowManager.IsSameProfileGroup(selected.Window, w)))
+        {
+            _ruleEngine.ClearUserOverride(w.Handle);
+        }
+
+        var results = _windowManager.HideProfileWindows(selected.Window, visibleWindows);
+        var changed = results.Count(static r => r.ChangedState);
+        var groupName = string.IsNullOrWhiteSpace(selected.ProfileName) ? selected.ProcessName : $"{selected.ProcessName} [{selected.ProfileName}]";
+        RefreshWindowsSync(selected.Handle, $"配置分组 {groupName} 批量隐藏窗口完成（变更 {changed} / {results.Count} 个窗口）。");
+    }
+
+    private void BatchProfileRestore_Click(object? sender, EventArgs e)
+    {
+        var selected = GetSelectedWindowItem();
+        if (selected is null)
+        {
+            return;
+        }
+
+        var allWindows = _allCurrentWindows.Select(static item => item.Window).ToList();
+        foreach (var w in allWindows.Where(w => WindowManager.IsSameProfileGroup(selected.Window, w)))
+        {
+            _ruleEngine.MarkUserOverride(w.Handle);
+        }
+
+        var results = _windowManager.RestoreProfileWindows(selected.Window, allWindows);
+        var changed = results.Count(static r => r.ChangedState);
+        var groupName = string.IsNullOrWhiteSpace(selected.ProfileName) ? selected.ProcessName : $"{selected.ProcessName} [{selected.ProfileName}]";
+        RefreshWindowsSync(selected.Handle, $"配置分组 {groupName} 批量恢复完成（恢复 {changed} 个窗口）。");
+    }
 
     private void HideTaskbarButton_Click(object? sender, EventArgs e)
     {
@@ -525,6 +600,7 @@ public partial class MainForm : Form
         {
             ProcessName = selected.ProcessName,
             ExecutablePath = selected.ExecutablePath,
+            ProfileFilter = selected.ProfileName,
             Mode = selected.DisplayMode == WindowDisplayMode.Normal ? WindowDisplayMode.TaskbarOnly : selected.DisplayMode,
             Enabled = true,
             AutoApply = !string.IsNullOrWhiteSpace(selected.ExecutablePath)
@@ -896,9 +972,12 @@ public partial class MainForm : Form
         RefreshWindowsSync(GetSelectedWindowItem()?.Handle, message);
     }
 
-    private void RefreshWindowsSync(nint? preferredSelectionHandle = null, string? actionMessage = null)
+    private void RefreshWindowsSync(
+        nint? preferredSelectionHandle = null,
+        string? actionMessage = null,
+        bool forceRefreshBrowserTabs = false)
     {
-        var discovered = _windowManager.DiscoverVisibleWindows();
+        var discovered = _windowManager.DiscoverVisibleWindows(forceRefreshBrowserTabs);
         ApplyDiscoveredWindows(discovered, preferredSelectionHandle, actionMessage);
     }
 
@@ -947,9 +1026,17 @@ public partial class MainForm : Form
                 1 => filtered.Where(i => i.ProcessName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                                          i.ExecutablePath.Contains(query, StringComparison.OrdinalIgnoreCase)),
                 2 => filtered.Where(i => i.Title.Contains(query, StringComparison.OrdinalIgnoreCase)),
+                3 => filtered.Where(i => i.ProfileName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                         i.AppUserModelId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                         i.ActiveUrl.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                         i.BrowserTabs.Any(t => t.Contains(query, StringComparison.OrdinalIgnoreCase))),
                 _ => filtered.Where(i => i.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                                          i.ProcessName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                         i.ExecutablePath.Contains(query, StringComparison.OrdinalIgnoreCase))
+                                         i.ExecutablePath.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                         i.ProfileName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                         i.AppUserModelId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                         i.ActiveUrl.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                         i.BrowserTabs.Any(t => t.Contains(query, StringComparison.OrdinalIgnoreCase)))
             };
         }
 
@@ -1053,6 +1140,47 @@ public partial class MainForm : Form
         _batchHideWindowButton.Enabled = selected is not null;
         _batchRestoreButton.Enabled = selected is not null;
         _createRuleFromWindowButton.Enabled = selected is not null;
+        _focusWindowButton.Enabled = selected is not null;
+
+        UpdateSelectedWindowDetailPanel(selected);
+    }
+
+    private void UpdateSelectedWindowDetailPanel(WindowListItem? selected)
+    {
+        if (selected is null)
+        {
+            _browserDetailHeaderLabel.Text = "选中任意窗口以查看详细信息；浏览器窗口将自动展示用户配置分组、当前地址与独立标签页列表。";
+            _browserDetailTabsLabel.Text = string.Empty;
+            return;
+        }
+
+        if (selected.HasBrowserDetails)
+        {
+            var profilePart = string.IsNullOrWhiteSpace(selected.ProfileName)
+                ? "未识别配置"
+                : string.IsNullOrWhiteSpace(selected.AppUserModelId)
+                    ? selected.ProfileName
+                    : $"{selected.ProfileName} ({selected.AppUserModelId})";
+            var urlPart = string.IsNullOrWhiteSpace(selected.ActiveUrl) ? "无地址栏 URL" : selected.ActiveUrl;
+            _browserDetailHeaderLabel.Text = $"浏览器配置：{profilePart}   |   当前地址：{urlPart}";
+
+            if (selected.BrowserTabs.Count > 0)
+            {
+                var numberedTabs = selected.BrowserTabs.Select((tab, idx) => $"{idx + 1}. {tab}");
+                _browserDetailTabsLabel.Text = $"窗口内独立标签页（{selected.BrowserTabs.Count} 个）：{string.Join("   |   ", numberedTabs)}";
+            }
+            else
+            {
+                _browserDetailTabsLabel.Text = $"窗口句柄：{selected.HandleHex}   |   当前窗口无标准标签栏（如独立应用窗口或 DevTools）";
+            }
+        }
+        else
+        {
+            _browserDetailHeaderLabel.Text = $"{selected.ProcessName}  ({selected.HandleHex} · PID {selected.ProcessId})  -  {selected.Title}";
+            _browserDetailTabsLabel.Text = string.IsNullOrWhiteSpace(selected.ExecutablePath)
+                ? $"窗口类名：{selected.ClassName}（受保护或高权限进程，路径不可读）"
+                : $"路径：{selected.ExecutablePath}   |   类名：{selected.ClassName}";
+        }
     }
 
     private void UpdateRuleActionButtonStates()

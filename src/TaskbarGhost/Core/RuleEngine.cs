@@ -207,26 +207,27 @@ public sealed class RuleEngine
                 return null;
             }
 
-            var normalizedWindowPath = NormalizePath(window.ExecutablePath);
-            if (string.IsNullOrEmpty(normalizedWindowPath))
-            {
-                return null;
-            }
+            // Prefer more specific rules (with ProfileFilter or TitleOrTabKeyword) over broad executable-only rules.
+            WindowRule? bestMatch = null;
+            var bestSpecificity = -1;
 
             foreach (var rule in _rules)
             {
-                if (!rule.Enabled || !rule.AutoApply || string.IsNullOrEmpty(rule.ExecutablePath))
+                if (!DoesRuleMatchWindow(rule, window, forAutoApply: true))
                 {
                     continue;
                 }
 
-                if (string.Equals(rule.ExecutablePath, normalizedWindowPath, StringComparison.OrdinalIgnoreCase))
+                var specificity = (string.IsNullOrWhiteSpace(rule.ProfileFilter) ? 0 : 1) +
+                                  (string.IsNullOrWhiteSpace(rule.TitleOrTabKeyword) ? 0 : 2);
+                if (specificity > bestSpecificity)
                 {
-                    return rule;
+                    bestSpecificity = specificity;
+                    bestMatch = rule;
                 }
             }
 
-            return null;
+            return bestMatch;
         }
     }
 
@@ -238,25 +239,57 @@ public sealed class RuleEngine
         var rulePath = NormalizePath(rule.ExecutablePath);
         var windowPath = NormalizePath(window.ExecutablePath);
 
+        bool baseMatch;
         if (forAutoApply)
         {
-            return rule.Enabled &&
-                   rule.AutoApply &&
-                   !string.IsNullOrEmpty(rulePath) &&
-                   !string.IsNullOrEmpty(windowPath) &&
-                   string.Equals(rulePath, windowPath, StringComparison.OrdinalIgnoreCase);
+            baseMatch = rule.Enabled &&
+                        rule.AutoApply &&
+                        !string.IsNullOrEmpty(rulePath) &&
+                        !string.IsNullOrEmpty(windowPath) &&
+                        string.Equals(rulePath, windowPath, StringComparison.OrdinalIgnoreCase);
         }
-
-        if (!string.IsNullOrEmpty(rulePath))
+        else if (!string.IsNullOrEmpty(rulePath))
         {
-            return !string.IsNullOrEmpty(windowPath) &&
-                   string.Equals(rulePath, windowPath, StringComparison.OrdinalIgnoreCase);
+            baseMatch = !string.IsNullOrEmpty(windowPath) &&
+                        string.Equals(rulePath, windowPath, StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            var ruleProc = NormalizeProcessName(rule.ProcessName);
+            var windowProc = NormalizeProcessName(window.ProcessName);
+            baseMatch = !string.IsNullOrEmpty(ruleProc) &&
+                        string.Equals(ruleProc, windowProc, StringComparison.OrdinalIgnoreCase);
         }
 
-        var ruleProc = NormalizeProcessName(rule.ProcessName);
-        var windowProc = NormalizeProcessName(window.ProcessName);
-        return !string.IsNullOrEmpty(ruleProc) &&
-               string.Equals(ruleProc, windowProc, StringComparison.OrdinalIgnoreCase);
+        if (!baseMatch)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(rule.ProfileFilter))
+        {
+            var filter = rule.ProfileFilter.Trim();
+            var profileMatches = window.ProfileName.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                                 window.AppUserModelId.Contains(filter, StringComparison.OrdinalIgnoreCase);
+            if (!profileMatches)
+            {
+                return false;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(rule.TitleOrTabKeyword))
+        {
+            var keyword = rule.TitleOrTabKeyword.Trim();
+            var keywordMatches = window.Title.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+                                 window.ActiveUrl.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+                                 window.BrowserTabs.Any(t => t.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+            if (!keywordMatches)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public void MarkUserOverride(nint windowHandle)
@@ -356,7 +389,9 @@ public sealed class RuleEngine
         {
             Id = string.IsNullOrWhiteSpace(rule.Id) ? Guid.NewGuid().ToString("N") : rule.Id,
             ProcessName = normalizedProcess,
-            ExecutablePath = normalizedPath
+            ExecutablePath = normalizedPath,
+            ProfileFilter = rule.ProfileFilter?.Trim() ?? string.Empty,
+            TitleOrTabKeyword = rule.TitleOrTabKeyword?.Trim() ?? string.Empty
         };
     }
 }
