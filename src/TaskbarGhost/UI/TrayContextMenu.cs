@@ -12,7 +12,9 @@ public sealed class TrayContextMenu : IDisposable
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _hiddenWindowsItem;
     private readonly ToolStripMenuItem _restoreAllItem;
+    private readonly ToolStripMenuItem _toggleAutoRulesItem;
     private readonly Icon _trayIcon;
+    private bool _autoRulesEnabled = true;
     private bool _disposed;
 
     public TrayContextMenu(Func<IReadOnlyList<WindowState>> getHiddenWindows)
@@ -31,12 +33,20 @@ public sealed class TrayContextMenu : IDisposable
         _restoreAllItem = new ToolStripMenuItem("恢复全部窗口");
         _restoreAllItem.Click += (_, _) => RestoreAllRequested?.Invoke(this, EventArgs.Empty);
 
+        _toggleAutoRulesItem = new ToolStripMenuItem("暂停自动规则");
+        _toggleAutoRulesItem.Click += (_, _) => ToggleAutoRulesRequested?.Invoke(this, EventArgs.Empty);
+
+        var settingsItem = new ToolStripMenuItem("设置");
+        settingsItem.Click += (_, _) => OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
+
         var exitItem = new ToolStripMenuItem("退出");
         exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
 
         _menu.Items.Add(openItem);
         _menu.Items.Add(_hiddenWindowsItem);
         _menu.Items.Add(_restoreAllItem);
+        _menu.Items.Add(_toggleAutoRulesItem);
+        _menu.Items.Add(settingsItem);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(exitItem);
 
@@ -55,6 +65,8 @@ public sealed class TrayContextMenu : IDisposable
     public event EventHandler? OpenMainWindowRequested;
     public event EventHandler<nint>? RestoreWindowRequested;
     public event EventHandler? RestoreAllRequested;
+    public event EventHandler? ToggleAutoRulesRequested;
+    public event EventHandler? OpenSettingsRequested;
     public event EventHandler? ExitRequested;
 
     public bool Visible
@@ -70,20 +82,23 @@ public sealed class TrayContextMenu : IDisposable
     }
 
     internal ToolStripMenuItem HiddenWindowsMenuItem => _hiddenWindowsItem;
+    internal ToolStripMenuItem ToggleAutoRulesMenuItem => _toggleAutoRulesItem;
 
-    public void RefreshMenu(int hiddenWindowCount, int hiddenTaskbarCount)
+    public void RefreshMenu(int hiddenWindowCount, int hiddenTaskbarCount, bool autoRulesEnabled = true)
     {
         if (_disposed)
         {
             return;
         }
 
+        _autoRulesEnabled = autoRulesEnabled;
+        _toggleAutoRulesItem.Text = _autoRulesEnabled ? "暂停自动规则" : "启用自动规则";
+
         RebuildHiddenWindowsMenu();
         var tooltip = hiddenWindowCount == 0 && hiddenTaskbarCount == 0
-            ? "TaskbarGhost - 运行中"
+            ? (_autoRulesEnabled ? "TaskbarGhost - 运行中" : "TaskbarGhost - 自动规则已暂停")
             : $"TaskbarGhost - 隐藏窗口 {hiddenWindowCount} | 隐藏任务栏 {hiddenTaskbarCount}";
 
-        // NotifyIcon.Text limit is 63 characters on older shell contracts
         _notifyIcon.Text = tooltip.Length <= 63 ? tooltip : tooltip[..63];
     }
 
@@ -136,6 +151,8 @@ public sealed class TrayContextMenu : IDisposable
         return $"{state.ProcessName} - {title}（恢复）";
     }
 
+    internal static Icon CreateAppIcon() => CreateTrayIcon();
+
     private static Icon CreateTrayIcon()
     {
         using var bitmap = new Bitmap(32, 32);
@@ -144,8 +161,8 @@ public sealed class TrayContextMenu : IDisposable
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.Clear(Color.Transparent);
 
-            using var backgroundBrush = new SolidBrush(Color.FromArgb(0, 120, 212));
-            using var roundedPath = CreateRoundedRectanglePath(new Rectangle(2, 2, 28, 28), 7);
+            using var backgroundBrush = new SolidBrush(UiTheme.AccentBlue);
+            using var roundedPath = VectorIconPainter.CreateRoundedPath(new RectangleF(2, 2, 28, 28), 7);
             graphics.FillPath(backgroundBrush, roundedPath);
 
             using var windowPen = new Pen(Color.White, 2.2f);
@@ -157,17 +174,5 @@ public sealed class TrayContextMenu : IDisposable
         }
 
         return TaskbarGhost.Native.NativeIconHelper.CreateManagedIcon(bitmap);
-    }
-
-    private static GraphicsPath CreateRoundedRectanglePath(Rectangle bounds, int radius)
-    {
-        var diameter = radius * 2;
-        var path = new GraphicsPath();
-        path.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
-        path.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270, 90);
-        path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
-        path.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
-        path.CloseFigure();
-        return path;
     }
 }
