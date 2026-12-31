@@ -29,6 +29,9 @@ public sealed class TrayContextMenu : IDisposable
         _menu = new ContextMenuStrip();
         _menu.Opening += (_, _) => RebuildHiddenWindowsMenu();
 
+        var quickOpenItem = new ToolStripMenuItem("快速打开隐藏窗口 (Ctrl+Alt+R)");
+        quickOpenItem.Click += (_, _) => QuickRestoreRequested?.Invoke(this, EventArgs.Empty);
+
         _toggleVisibilityItem = new ToolStripMenuItem("隐藏主界面到托盘");
         _toggleVisibilityItem.Click += (_, _) => ToggleMainWindowRequested?.Invoke(this, EventArgs.Empty);
 
@@ -46,6 +49,7 @@ public sealed class TrayContextMenu : IDisposable
         var exitItem = new ToolStripMenuItem("安全退出（恢复全部窗口）");
         exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
 
+        _menu.Items.Add(quickOpenItem);
         _menu.Items.Add(_toggleVisibilityItem);
         _menu.Items.Add(_hiddenWindowsItem);
         _menu.Items.Add(_restoreAllItem);
@@ -66,6 +70,7 @@ public sealed class TrayContextMenu : IDisposable
         RebuildHiddenWindowsMenu();
     }
 
+    public event EventHandler? QuickRestoreRequested;
     public event EventHandler? ToggleMainWindowRequested;
     public event EventHandler<nint>? RestoreWindowRequested;
     public event EventHandler? RestoreAllRequested;

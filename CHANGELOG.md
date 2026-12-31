@@ -2,6 +2,15 @@
 
 All notable changes to **TaskbarGhost** will be documented in this file.
 
+## [1.3.0] - 2026-12-31
+
+### Added
+- Added Spotlight-style **Quick-Open Hidden Window Popup** (`QuickRestoreForm`, triggered via `Ctrl+Alt+R` or tray menu): instant search by title, process, browser profile, URL, or background tab, press `Enter` or double-click to immediately restore and bring the window to the foreground.
+- Added double-click on any window row in `MainForm` to restore-and-open hidden windows (or focus visible windows), plus dynamic `恢复并打开` / `定位窗口` action button.
+- Added 4th customizable global hotkey `Ctrl+Alt+T` to toggle `TaskbarGhost` main window visibility from anywhere.
+- Added `ShortcutService` with one-click Desktop and Start Menu `.lnk` shortcut creation/removal in Settings, plus standalone `scripts/create-shortcut.ps1` bundled into Release packages.
+- Added xUnit tests for `ShortcutService` and `QuickRestoreForm` (`34 / 34` tests passing).
+
 ## [1.2.0] - 2026-12-31
 
 ### Added

@@ -6,7 +6,8 @@ public enum HotKeyAction
 {
     HideActiveWindow = 1001,
     OpenRestoreList = 1002,
-    RestoreAll = 1003
+    RestoreAll = 1003,
+    ToggleMainWindow = 1004
 }
 
 public sealed record HotKeyRegistrationResult(

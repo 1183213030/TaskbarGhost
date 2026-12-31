@@ -11,9 +11,9 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <RootNamespace>TaskbarGhost</RootNamespace>
     <AssemblyName>TaskbarGhost</AssemblyName>
-    <Version>1.2.0</Version>
-    <AssemblyVersion>1.2.0.0</AssemblyVersion>
-    <FileVersion>1.2.0.0</FileVersion>
+    <Version>1.3.0</Version>
+    <AssemblyVersion>1.3.0.0</AssemblyVersion>
+    <FileVersion>1.3.0.0</FileVersion>
     <Product>TaskbarGhost</Product>
     <Description>Lightweight Windows taskbar button and window visibility manager.</Description>
     <ApplicationIcon>Resources\TaskbarGhost.ico</ApplicationIcon>
