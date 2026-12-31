@@ -11,10 +11,17 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <RootNamespace>TaskbarGhost</RootNamespace>
     <AssemblyName>TaskbarGhost</AssemblyName>
-    <Version>0.1.0</Version>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
     <Product>TaskbarGhost</Product>
     <Description>Lightweight Windows taskbar button and window visibility manager.</Description>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
   <ItemGroup>
