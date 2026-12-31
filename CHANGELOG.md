@@ -4,6 +4,12 @@ All notable changes to **TaskbarGhost** will be documented in this file.
 
 ## [Unreleased]
 
+### Phase 4 - Fluent UI & Rule Engine
+- Rebuilt `MainForm` into a Fluent light-card desktop interface with left navigation rail (`窗口管理` / `自动规则` / `已隐藏` / `设置`), 4 overview cards, capsule filter/search bar, double-buffered anti-flicker tables, Lucide-style vector icons, same-process batch actions, and context menu.
+- Added `WindowRule`, `AppSettings`, `ConfigurationService` (atomic JSON persistence with corrupt/reset backups), `RuleEngine` (strict full-path auto-apply matching, manual apply, and user-override protection), and `RuleEditorForm`.
+- Added 1-second background-assisted window scanning and expanded `TrayContextMenu` with pause/resume auto-rules and settings shortcuts.
+- Added xUnit tests for `RuleEngine`, `ConfigurationService`, process batching, and safe config preservation on close.
+
 ### Phase 3 - Window Hide & Restore
 - Added `WINDOWPLACEMENT` / `ShowWindow` / `SetForegroundWindow` Win32 wrappers (`Native/WindowPlacement.cs`) and serializable `WindowPlacementSnapshot` model.
 - Added `WindowVisibilityManager` and `WindowManager` to hide windows with `SW_HIDE` while keeping target processes running, save/restore original window placement and show state, validate `HWND + PID` on restore, and merge visible and hidden windows in the main list.

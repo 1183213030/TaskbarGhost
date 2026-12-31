@@ -43,17 +43,31 @@ public sealed class WindowManager : IDisposable
 
     public int TotalManagedCount => _stateStore.Count;
 
+    public IReadOnlyList<WindowInfo> DiscoverVisibleWindows()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _discoveryService.DiscoverWindows();
+    }
+
     public IReadOnlyList<WindowState> GetHiddenWindows() => _visibilityManager.GetHiddenWindows();
+
+    public IReadOnlyList<WindowState> GetManagedStates() => _stateStore.GetAll();
 
     public IReadOnlyList<WindowListItem> GetCurrentWindows()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        return BuildCurrentWindowList(_discoveryService.DiscoverWindows());
+    }
+
+    public IReadOnlyList<WindowListItem> BuildCurrentWindowList(IReadOnlyList<WindowInfo> discoveredVisibleWindows)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(discoveredVisibleWindows);
 
         _taskbarManager.PruneInvalidWindows();
-        var visibleWindows = _discoveryService.DiscoverWindows();
         var items = new Dictionary<nint, WindowListItem>();
 
-        foreach (var window in visibleWindows)
+        foreach (var window in discoveredVisibleWindows)
         {
             var mode = _taskbarManager.GetDisplayMode(window.Handle, window.ProcessId);
             items[window.Handle] = new WindowListItem(window, mode);
@@ -154,6 +168,130 @@ public sealed class WindowManager : IDisposable
             "该窗口当前处于正常显示状态，无需恢复。");
     }
 
+    public IReadOnlyList<WindowOperationResult> HideProcessTaskbarButtons(uint processId, IEnumerable<WindowInfo> windows)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(windows);
+
+        var results = new List<WindowOperationResult>();
+        foreach (var window in windows.Where(w => w.ProcessId == processId))
+        {
+            results.Add(HideTaskbarButton(window));
+        }
+
+        return results;
+    }
+
+    public IReadOnlyList<WindowOperationResult> HideProcessWindows(uint processId, IEnumerable<WindowInfo> windows)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(windows);
+
+        var results = new List<WindowOperationResult>();
+        foreach (var window in windows.Where(w => w.ProcessId == processId))
+        {
+            results.Add(HideWindow(window));
+        }
+
+        return results;
+    }
+
+    public IReadOnlyList<WindowOperationResult> RestoreProcessWindows(uint processId)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var results = new List<WindowOperationResult>();
+        foreach (var state in _stateStore.GetAll().Where(s => s.ProcessId == processId))
+        {
+            results.Add(RestoreManagedWindow(state.Handle));
+        }
+
+        return results;
+    }
+
+    public WindowOperationResult ApplyModeToWindow(WindowInfo window, WindowDisplayMode targetMode)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(window);
+
+        return targetMode switch
+        {
+            WindowDisplayMode.TaskbarOnly => ApplyTaskbarOnlyMode(window),
+            WindowDisplayMode.HideWindow => HideWindow(window),
+            _ => RestoreManagedWindow(window.Handle)
+        };
+    }
+
+    public IReadOnlyList<WindowOperationResult> ApplyAutoRules(
+        IReadOnlyList<WindowInfo> discoveredVisibleWindows,
+        RuleEngine ruleEngine)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(discoveredVisibleWindows);
+        ArgumentNullException.ThrowIfNull(ruleEngine);
+
+        var activeHandles = new HashSet<nint>(discoveredVisibleWindows.Select(static w => w.Handle));
+        foreach (var state in _stateStore.GetAll())
+        {
+            activeHandles.Add(state.Handle);
+        }
+        ruleEngine.PruneUserOverrides(activeHandles);
+
+        if (!ruleEngine.AutoRulesEnabled)
+        {
+            return Array.Empty<WindowOperationResult>();
+        }
+
+        var results = new List<WindowOperationResult>();
+        foreach (var window in discoveredVisibleWindows)
+        {
+            var matchedRule = ruleEngine.MatchAutoApplyRule(window);
+            if (matchedRule is null || matchedRule.Mode == WindowDisplayMode.Normal)
+            {
+                continue;
+            }
+
+            var currentMode = _taskbarManager.GetDisplayMode(window.Handle, window.ProcessId);
+            if (currentMode == matchedRule.Mode)
+            {
+                continue;
+            }
+
+            var result = ApplyModeToWindow(window, matchedRule.Mode);
+            if (result.ChangedState || !result.IsSuccess)
+            {
+                results.Add(result);
+            }
+        }
+
+        return results;
+    }
+
+    public IReadOnlyList<WindowOperationResult> ApplyRuleManually(
+        WindowRule rule,
+        IReadOnlyList<WindowListItem> currentWindows,
+        RuleEngine ruleEngine)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentNullException.ThrowIfNull(currentWindows);
+        ArgumentNullException.ThrowIfNull(ruleEngine);
+
+        var results = new List<WindowOperationResult>();
+        foreach (var item in currentWindows)
+        {
+            if (!RuleEngine.DoesRuleMatchWindow(rule, item.Window, forAutoApply: false))
+            {
+                continue;
+            }
+
+            ruleEngine.ClearUserOverride(item.Handle);
+            results.Add(ApplyModeToWindow(item.Window, rule.Mode));
+        }
+
+        return results;
+    }
+
     public IReadOnlyList<WindowOperationResult> RestoreAllManagedWindows()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -173,5 +311,19 @@ public sealed class WindowManager : IDisposable
 
         _disposed = true;
         _taskbarManager.Dispose();
+    }
+
+    private WindowOperationResult ApplyTaskbarOnlyMode(WindowInfo window)
+    {
+        if (_stateStore.TryGet(window.Handle, out var state) && state.IsWindowHidden)
+        {
+            var restoreResult = _visibilityManager.RestoreWindow(window.Handle);
+            if (!restoreResult.IsSuccess)
+            {
+                return restoreResult;
+            }
+        }
+
+        return HideTaskbarButton(window);
     }
 }
