@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Reflection;
 using TaskbarGhost.Models;
 
 namespace TaskbarGhost.UI;
@@ -6,27 +7,30 @@ namespace TaskbarGhost.UI;
 public sealed class TrayContextMenu : IDisposable
 {
     private const int MaxTitleLength = 40;
+    private const string EmbeddedIconResourceName = "TaskbarGhost.Resources.TaskbarGhost.ico";
 
     private readonly Func<IReadOnlyList<WindowState>> _getHiddenWindows;
     private readonly NotifyIcon _notifyIcon;
     private readonly ContextMenuStrip _menu;
+    private readonly ToolStripMenuItem _toggleVisibilityItem;
     private readonly ToolStripMenuItem _hiddenWindowsItem;
     private readonly ToolStripMenuItem _restoreAllItem;
     private readonly ToolStripMenuItem _toggleAutoRulesItem;
     private readonly Icon _trayIcon;
     private bool _autoRulesEnabled = true;
+    private bool _mainWindowVisible = true;
     private bool _disposed;
 
     public TrayContextMenu(Func<IReadOnlyList<WindowState>> getHiddenWindows)
     {
         _getHiddenWindows = getHiddenWindows ?? throw new ArgumentNullException(nameof(getHiddenWindows));
-        _trayIcon = CreateTrayIcon();
+        _trayIcon = CreateAppIcon();
 
         _menu = new ContextMenuStrip();
         _menu.Opening += (_, _) => RebuildHiddenWindowsMenu();
 
-        var openItem = new ToolStripMenuItem("打开主界面");
-        openItem.Click += (_, _) => OpenMainWindowRequested?.Invoke(this, EventArgs.Empty);
+        _toggleVisibilityItem = new ToolStripMenuItem("隐藏主界面到托盘");
+        _toggleVisibilityItem.Click += (_, _) => ToggleMainWindowRequested?.Invoke(this, EventArgs.Empty);
 
         _hiddenWindowsItem = new ToolStripMenuItem("已隐藏窗口");
 
@@ -39,10 +43,10 @@ public sealed class TrayContextMenu : IDisposable
         var settingsItem = new ToolStripMenuItem("设置");
         settingsItem.Click += (_, _) => OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
 
-        var exitItem = new ToolStripMenuItem("退出");
+        var exitItem = new ToolStripMenuItem("安全退出（恢复全部窗口）");
         exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
 
-        _menu.Items.Add(openItem);
+        _menu.Items.Add(_toggleVisibilityItem);
         _menu.Items.Add(_hiddenWindowsItem);
         _menu.Items.Add(_restoreAllItem);
         _menu.Items.Add(_toggleAutoRulesItem);
@@ -57,12 +61,12 @@ public sealed class TrayContextMenu : IDisposable
             ContextMenuStrip = _menu,
             Visible = false
         };
-        _notifyIcon.DoubleClick += (_, _) => OpenMainWindowRequested?.Invoke(this, EventArgs.Empty);
+        _notifyIcon.DoubleClick += (_, _) => ToggleMainWindowRequested?.Invoke(this, EventArgs.Empty);
 
         RebuildHiddenWindowsMenu();
     }
 
-    public event EventHandler? OpenMainWindowRequested;
+    public event EventHandler? ToggleMainWindowRequested;
     public event EventHandler<nint>? RestoreWindowRequested;
     public event EventHandler? RestoreAllRequested;
     public event EventHandler? ToggleAutoRulesRequested;
@@ -83,6 +87,18 @@ public sealed class TrayContextMenu : IDisposable
 
     internal ToolStripMenuItem HiddenWindowsMenuItem => _hiddenWindowsItem;
     internal ToolStripMenuItem ToggleAutoRulesMenuItem => _toggleAutoRulesItem;
+    internal ToolStripMenuItem ToggleVisibilityMenuItem => _toggleVisibilityItem;
+
+    public void UpdateMainWindowVisibility(bool isVisible)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _mainWindowVisible = isVisible;
+        _toggleVisibilityItem.Text = _mainWindowVisible ? "隐藏主界面到托盘" : "打开主界面";
+    }
 
     public void RefreshMenu(int hiddenWindowCount, int hiddenTaskbarCount, bool autoRulesEnabled = true)
     {
@@ -93,6 +109,7 @@ public sealed class TrayContextMenu : IDisposable
 
         _autoRulesEnabled = autoRulesEnabled;
         _toggleAutoRulesItem.Text = _autoRulesEnabled ? "暂停自动规则" : "启用自动规则";
+        _toggleVisibilityItem.Text = _mainWindowVisible ? "隐藏主界面到托盘" : "打开主界面";
 
         RebuildHiddenWindowsMenu();
         var tooltip = hiddenWindowCount == 0 && hiddenTaskbarCount == 0
@@ -151,9 +168,19 @@ public sealed class TrayContextMenu : IDisposable
         return $"{state.ProcessName} - {title}（恢复）";
     }
 
-    internal static Icon CreateAppIcon() => CreateTrayIcon();
+    internal static Icon CreateAppIcon()
+    {
+        var assembly = Assembly.GetExecutingAssembly();
+        using var stream = assembly.GetManifestResourceStream(EmbeddedIconResourceName);
+        if (stream is not null)
+        {
+            return new Icon(stream);
+        }
 
-    private static Icon CreateTrayIcon()
+        return CreateFallbackIcon();
+    }
+
+    private static Icon CreateFallbackIcon()
     {
         using var bitmap = new Bitmap(32, 32);
         using (var graphics = Graphics.FromImage(bitmap))

@@ -15,13 +15,36 @@ function Resolve-DotNet {
     throw "dotnet SDK not found. Please install .NET 10 SDK (x64)."
 }
 
+function Get-Sha256Hex([string]$FilePath) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($FilePath)
+        try {
+            $hashBytes = $sha.ComputeHash($stream)
+            return ([System.BitConverter]::ToString($hashBytes) -replace "-", "")
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $sha.Dispose()
+    }
+}
+
 $dotnet = Resolve-DotNet
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repoRoot "src\TaskbarGhost\TaskbarGhost.csproj"
+[xml]$csprojXml = Get-Content -Path $project -Encoding UTF8
+$version = ($csprojXml.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
+if ([string]::IsNullOrWhiteSpace($version)) { $version = "1.0.0" }
+
+$releaseRoot = Join-Path $repoRoot "releases\v$version"
+New-Item -ItemType Directory -Force -Path $releaseRoot | Out-Null
+
 $suffix = if ($SingleFile) { "$Mode-singlefile-win-x64" } else { "$Mode-win-x64" }
-$outputDir = Join-Path $repoRoot "releases\TaskbarGhost-$suffix"
-$zipPath = Join-Path $repoRoot "releases\TaskbarGhost-$suffix.zip"
-$checksumFile = Join-Path $repoRoot "releases\SHA256SUMS.txt"
+$packageName = "TaskbarGhost-v$version-$suffix"
+$outputDir = Join-Path $releaseRoot $packageName
+$zipPath = Join-Path $releaseRoot "$packageName.zip"
+$checksumFile = Join-Path $releaseRoot "SHA256SUMS.txt"
 $selfContained = if ($Mode -eq "self-contained") { "true" } else { "false" }
 
 if (Test-Path $outputDir) {
@@ -47,7 +70,7 @@ if ($SingleFile) {
     }
 }
 
-Write-Host "Publishing TaskbarGhost ($Configuration | win-x64 | $suffix) to $outputDir..."
+Write-Host "Publishing TaskbarGhost v$version ($Configuration | win-x64 | $suffix) to $outputDir..."
 & $dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
@@ -64,32 +87,17 @@ $exePath = Join-Path $outputDir "TaskbarGhost.exe"
 $exeInfo = Get-Item $exePath
 $zipInfo = Get-Item $zipPath
 
-function Get-Sha256Hex([string]$FilePath) {
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        $stream = [System.IO.File]::OpenRead($FilePath)
-        try {
-            $hashBytes = $sha.ComputeHash($stream)
-            return ([System.BitConverter]::ToString($hashBytes) -replace "-", "")
-        } finally {
-            $stream.Dispose()
-        }
-    } finally {
-        $sha.Dispose()
-    }
-}
-
 $exeHash = Get-Sha256Hex $exePath
 $zipHash = Get-Sha256Hex $zipPath
 
 $checksumLines = @(
-    "$exeHash  TaskbarGhost-$suffix/TaskbarGhost.exe",
-    "$zipHash  TaskbarGhost-$suffix.zip"
+    "$exeHash  $packageName/TaskbarGhost.exe",
+    "$zipHash  $packageName.zip"
 )
 Add-Content -Path $checksumFile -Value $checksumLines -Encoding UTF8
 
 Write-Host ""
-Write-Host "=== Publish Summary ($suffix) ==="
+Write-Host "=== Publish Summary ($packageName) ==="
 Write-Host ("Files       : {0}" -f $files.Count)
 Write-Host ("Dir Size    : {0:N2} MB" -f ($totalBytes / 1MB))
 Write-Host ("EXE Size    : {0:N2} MB" -f ($exeInfo.Length / 1MB))

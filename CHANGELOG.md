@@ -2,6 +2,13 @@
 
 All notable changes to **TaskbarGhost** will be documented in this file.
 
+## [1.1.0] - 2026-12-31
+
+### Added
+- Embedded multi-resolution Fluent application icon (`src/TaskbarGhost/Resources/TaskbarGhost.ico`, 16–256px) into `TaskbarGhost.exe`, main window titlebar, and system tray.
+- Added full TaskbarGhost self-hide support: header `隐藏到托盘` button, configurable close-to-tray and minimize-to-tray behavior, option to hide TaskbarGhost's own taskbar icon even while the main window is open, tray double-click show/hide toggle, and dedicated `安全退出程序` action.
+- Added xUnit STA verification for self-hide-to-tray, self-taskbar hiding, and embedded icon loading (`29 / 29` tests passing).
+
 ## [1.0.0] - 2026-12-31
 
 ### Phase 6 - Release Packaging

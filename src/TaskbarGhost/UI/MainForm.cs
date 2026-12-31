@@ -43,6 +43,7 @@ public partial class MainForm : Form
     private bool _syncingToggle;
     private bool _isScanInFlight;
     private bool _isClosing;
+    private bool _explicitExitRequested;
     private bool _powerEventsHooked;
 
     public MainForm()
@@ -69,7 +70,7 @@ public partial class MainForm : Form
         Icon = TrayContextMenu.CreateAppIcon();
 
         _trayContextMenu = new TrayContextMenu(() => _windowManager.GetHiddenWindows());
-        _trayContextMenu.OpenMainWindowRequested += TrayContextMenu_OpenMainWindowRequested;
+        _trayContextMenu.ToggleMainWindowRequested += TrayContextMenu_ToggleMainWindowRequested;
         _trayContextMenu.RestoreWindowRequested += TrayContextMenu_RestoreWindowRequested;
         _trayContextMenu.RestoreAllRequested += TrayContextMenu_RestoreAllRequested;
         _trayContextMenu.ToggleAutoRulesRequested += TrayContextMenu_ToggleAutoRulesRequested;
@@ -82,6 +83,7 @@ public partial class MainForm : Form
         _hiddenGrid.DataSource = _hiddenBindingSource;
 
         _configPathValueLabel.Text = $"配置文件：{_configurationService.ConfigFilePath}  |  日志目录：{_logger.LogDirectory}";
+        ShowInTaskbar = !_settings.HideSelfFromTaskbar;
         SyncSettingsControls();
         RefreshRulesView();
         RefreshWindowsSync();
@@ -94,6 +96,7 @@ public partial class MainForm : Form
     {
         base.OnShown(e);
         _trayContextMenu.Visible = true;
+        _trayContextMenu.UpdateMainWindowVisibility(true);
 
         var recoveryReport = _windowManager.RunStartupRecovery();
         if (recoveryReport.TotalFound > 0)
@@ -109,8 +112,69 @@ public partial class MainForm : Form
         _scanTimer.Start();
     }
 
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (!_isClosing && _settings.MinimizeToTray && WindowState == FormWindowState.Minimized && Visible)
+        {
+            HideToTray();
+        }
+    }
+
+    public void HideToTray()
+    {
+        if (_isClosing || IsDisposed)
+        {
+            return;
+        }
+
+        _trayContextMenu.Visible = true;
+        ShowInTaskbar = false;
+        Hide();
+        _trayContextMenu.UpdateMainWindowVisibility(false);
+        _logger.Info("TaskbarGhost 主界面已隐藏到系统托盘。");
+    }
+
+    public void ShowFromTray()
+    {
+        if (_isClosing || IsDisposed)
+        {
+            return;
+        }
+
+        ShowInTaskbar = !_settings.HideSelfFromTaskbar;
+        if (!Visible)
+        {
+            Show();
+        }
+
+        if (WindowState == FormWindowState.Minimized)
+        {
+            WindowState = FormWindowState.Normal;
+        }
+
+        Activate();
+        _trayContextMenu.UpdateMainWindowVisibility(true);
+        RefreshWindowsSync();
+    }
+
+    public void ExitApplication()
+    {
+        _explicitExitRequested = true;
+        Close();
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (!_explicitExitRequested &&
+            e.CloseReason == CloseReason.UserClosing &&
+            _settings.CloseToTray)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+
         _isClosing = true;
         _scanTimer.Stop();
         PersistSettings();
@@ -230,7 +294,7 @@ public partial class MainForm : Form
                 break;
 
             case HotKeyAction.OpenRestoreList:
-                TrayContextMenu_OpenMainWindowRequested(this, EventArgs.Empty);
+                ShowFromTray();
                 SwitchPage(NavPage.Hidden);
                 SetStatus("已通过快捷键打开隐藏窗口恢复列表。");
                 break;
@@ -610,6 +674,25 @@ public partial class MainForm : Form
         SetStatus(message);
     }
 
+    private void SelfTraySettingToggle_CheckedChanged(object? sender, EventArgs e)
+    {
+        if (_syncingToggle)
+        {
+            return;
+        }
+
+        _settings.CloseToTray = _closeToTrayToggle.Checked;
+        _settings.MinimizeToTray = _minimizeToTrayToggle.Checked;
+        _settings.HideSelfFromTaskbar = _hideSelfTaskbarToggle.Checked;
+        if (Visible)
+        {
+            ShowInTaskbar = !_settings.HideSelfFromTaskbar;
+        }
+
+        PersistSettings();
+        SetStatus("已更新 TaskbarGhost 自身隐藏与托盘行为设置。");
+    }
+
     private void SaveHotKeysButton_Click(object? sender, EventArgs e)
     {
         _settings.HotKeyHideActive = _hotKeyHideActiveBox.Text.Trim();
@@ -686,20 +769,16 @@ public partial class MainForm : Form
         }
     }
 
-    private void TrayContextMenu_OpenMainWindowRequested(object? sender, EventArgs e)
+    private void TrayContextMenu_ToggleMainWindowRequested(object? sender, EventArgs e)
     {
-        if (!Visible)
+        if (Visible && WindowState != FormWindowState.Minimized)
         {
-            Show();
+            HideToTray();
         }
-
-        if (WindowState == FormWindowState.Minimized)
+        else
         {
-            WindowState = FormWindowState.Normal;
+            ShowFromTray();
         }
-
-        Activate();
-        RefreshWindowsSync();
     }
 
     private void TrayContextMenu_RestoreWindowRequested(object? sender, nint windowHandle)
@@ -715,11 +794,11 @@ public partial class MainForm : Form
 
     private void TrayContextMenu_OpenSettingsRequested(object? sender, EventArgs e)
     {
-        TrayContextMenu_OpenMainWindowRequested(sender, e);
+        ShowFromTray();
         SwitchPage(NavPage.Settings);
     }
 
-    private void TrayContextMenu_ExitRequested(object? sender, EventArgs e) => Close();
+    private void TrayContextMenu_ExitRequested(object? sender, EventArgs e) => ExitApplication();
 
     private void WindowGrid_CellMouseDown(object? sender, DataGridViewCellMouseEventArgs e)
     {
@@ -784,6 +863,9 @@ public partial class MainForm : Form
             _autoRulesToggle.Checked = _ruleEngine.AutoRulesEnabled;
             _settingsAutoRulesToggle.Checked = _ruleEngine.AutoRulesEnabled;
             _startupToggle.Checked = _startupService.IsEnabled();
+            _closeToTrayToggle.Checked = _settings.CloseToTray;
+            _minimizeToTrayToggle.Checked = _settings.MinimizeToTray;
+            _hideSelfTaskbarToggle.Checked = _settings.HideSelfFromTaskbar;
             _scanIntervalInput.Value = Math.Clamp(_settings.ScanIntervalMs, AppSettings.MinScanIntervalMs, AppSettings.MaxScanIntervalMs);
             _hotKeyHideActiveBox.Text = _settings.HotKeyHideActive;
             _hotKeyOpenRestoreBox.Text = _settings.HotKeyOpenRestoreList;

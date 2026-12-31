@@ -12,6 +12,9 @@ public sealed class AppSettings
 
     public bool AutoRulesEnabled { get; set; } = true;
     public int ScanIntervalMs { get; set; } = DefaultScanIntervalMs;
+    public bool CloseToTray { get; set; } = true;
+    public bool MinimizeToTray { get; set; } = true;
+    public bool HideSelfFromTaskbar { get; set; } = false;
     public string HotKeyHideActive { get; set; } = DefaultHotKeyHideActive;
     public string HotKeyOpenRestoreList { get; set; } = DefaultHotKeyOpenRestoreList;
     public string HotKeyRestoreAll { get; set; } = DefaultHotKeyRestoreAll;
