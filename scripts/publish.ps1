@@ -78,6 +78,7 @@ if ($LASTEXITCODE -ne 0) {
 
 Copy-Item -Path (Join-Path $repoRoot "README.md") -Destination $outputDir -Force
 Copy-Item -Path (Join-Path $repoRoot "LICENSE") -Destination $outputDir -Force
+Copy-Item -Path (Join-Path $repoRoot "scripts\create-shortcut.ps1") -Destination $outputDir -Force
 
 Compress-Archive -Path (Join-Path $outputDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
 

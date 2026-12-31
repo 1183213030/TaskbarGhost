@@ -87,7 +87,11 @@ partial class MainForm
     private TextBox _hotKeyHideActiveBox = null!;
     private TextBox _hotKeyOpenRestoreBox = null!;
     private TextBox _hotKeyRestoreAllBox = null!;
+    private TextBox _hotKeyToggleMainBox = null!;
     private Label _hotKeyStatusLabel = null!;
+    private Label _shortcutStatusLabel = null!;
+    private FluentPillButton _desktopShortcutButton = null!;
+    private FluentPillButton _startMenuShortcutButton = null!;
     private Label _configPathValueLabel = null!;
     private FluentPillButton _saveSettingsButton = null!;
     private FluentPillButton _saveHotKeysButton = null!;
@@ -104,6 +108,7 @@ partial class MainForm
         if (disposing)
         {
             CleanupSystemHooks();
+            _quickRestoreForm.Dispose();
             _scanTimer.Dispose();
             _hotKeyManager.Dispose();
             _trayContextMenu.Dispose();
@@ -226,7 +231,7 @@ partial class MainForm
         {
             Dock = DockStyle.Bottom,
             Height = 28,
-            Text = "v1.2.0 · x64 普通权限",
+            Text = "v1.3.0 · x64 普通权限",
             Font = UiTheme.CreateFont(8F),
             ForeColor = UiTheme.TextSecondary,
             TextAlign = ContentAlignment.MiddleLeft,
@@ -529,6 +534,7 @@ partial class MainForm
         _windowGrid.ContextMenuStrip = _windowContextMenu;
         _windowGrid.CellMouseDown += WindowGrid_CellMouseDown;
         _windowGrid.CellFormatting += WindowGrid_CellFormatting;
+        _windowGrid.CellDoubleClick += WindowGrid_CellDoubleClick;
 
         _browserDetailPanel = new Panel
         {
@@ -968,22 +974,25 @@ partial class MainForm
         });
 
         // Card 2: Global Hotkeys
-        var hotKeyCard = new RoundedCardPanel { Size = new Size(760, 210), Margin = new Padding(0, 0, 0, 12) };
+        var hotKeyCard = new RoundedCardPanel { Size = new Size(760, 246), Margin = new Padding(0, 0, 0, 12) };
         var hotKeyTitle = new Label { Text = "全局快捷键与冲突处理", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
         var hk1Label = new Label { Text = "隐藏当前活动窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 52), AutoSize = true };
-        _hotKeyHideActiveBox = new TextBox { Location = new Point(160, 48), Width = 180, Text = AppSettings.DefaultHotKeyHideActive };
+        _hotKeyHideActiveBox = new TextBox { Location = new Point(172, 48), Width = 180, Text = AppSettings.DefaultHotKeyHideActive };
 
-        var hk2Label = new Label { Text = "打开恢复窗口列表：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 88), AutoSize = true };
-        _hotKeyOpenRestoreBox = new TextBox { Location = new Point(160, 84), Width = 180, Text = AppSettings.DefaultHotKeyOpenRestoreList };
+        var hk2Label = new Label { Text = "快速打开隐藏窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 88), AutoSize = true };
+        _hotKeyOpenRestoreBox = new TextBox { Location = new Point(172, 84), Width = 180, Text = AppSettings.DefaultHotKeyOpenRestoreList };
 
         var hk3Label = new Label { Text = "恢复全部受控窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 124), AutoSize = true };
-        _hotKeyRestoreAllBox = new TextBox { Location = new Point(160, 120), Width = 180, Text = AppSettings.DefaultHotKeyRestoreAll };
+        _hotKeyRestoreAllBox = new TextBox { Location = new Point(172, 120), Width = 180, Text = AppSettings.DefaultHotKeyRestoreAll };
+
+        var hk4Label = new Label { Text = "显示/隐藏主界面：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 160), AutoSize = true };
+        _hotKeyToggleMainBox = new TextBox { Location = new Point(172, 156), Width = 180, Text = AppSettings.DefaultHotKeyToggleMainWindow };
 
         _saveHotKeysButton = new FluentPillButton
         {
             Text = "保存并应用快捷键",
             Variant = PillButtonVariant.Primary,
-            Location = new Point(360, 117),
+            Location = new Point(372, 153),
             Size = new Size(150, 32),
             CornerRadius = 10
         };
@@ -991,10 +1000,10 @@ partial class MainForm
 
         _hotKeyStatusLabel = new Label
         {
-            Location = new Point(18, 160),
+            Location = new Point(18, 196),
             Size = new Size(720, 38),
             ForeColor = UiTheme.TextSecondary,
-            Text = "格式示例：Ctrl+Alt+H、Ctrl+Alt+Shift+R（留空则禁用该项）"
+            Text = "格式示例：Ctrl+Alt+H、Ctrl+Alt+R、Ctrl+Alt+T（留空则禁用该项）"
         };
 
         hotKeyCard.Controls.AddRange(new Control[]
@@ -1002,8 +1011,38 @@ partial class MainForm
             hotKeyTitle, hk1Label, _hotKeyHideActiveBox,
             hk2Label, _hotKeyOpenRestoreBox,
             hk3Label, _hotKeyRestoreAllBox,
+            hk4Label, _hotKeyToggleMainBox,
             _saveHotKeysButton, _hotKeyStatusLabel
         });
+
+        // Card 2B: Desktop & Start Menu Shortcuts
+        var shortcutCard = new RoundedCardPanel { Size = new Size(760, 140), Margin = new Padding(0, 0, 0, 12) };
+        var shortcutTitle = new Label { Text = "桌面与开始菜单快捷方式", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
+        _shortcutStatusLabel = new Label { Text = "快捷方式状态加载中...", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 48), Size = new Size(720, 24), AutoEllipsis = true };
+
+        _desktopShortcutButton = new FluentPillButton
+        {
+            Text = "创建桌面快捷方式",
+            IconKind = VectorIconKind.Plus,
+            Variant = PillButtonVariant.Primary,
+            Location = new Point(18, 86),
+            Size = new Size(166, 34),
+            CornerRadius = 10
+        };
+        _desktopShortcutButton.Click += DesktopShortcutButton_Click;
+
+        _startMenuShortcutButton = new FluentPillButton
+        {
+            Text = "创建开始菜单快捷方式",
+            IconKind = VectorIconKind.Plus,
+            Variant = PillButtonVariant.Secondary,
+            Location = new Point(196, 86),
+            Size = new Size(184, 34),
+            CornerRadius = 10
+        };
+        _startMenuShortcutButton.Click += StartMenuShortcutButton_Click;
+
+        shortcutCard.Controls.AddRange(new Control[] { shortcutTitle, _shortcutStatusLabel, _desktopShortcutButton, _startMenuShortcutButton });
 
         // Card 3: Config, Logs & Rollback
         var configCard = new RoundedCardPanel { Size = new Size(760, 140), Margin = new Padding(0, 0, 0, 12) };
@@ -1047,6 +1086,7 @@ partial class MainForm
         stack.Controls.Add(scanCard);
         stack.Controls.Add(selfHideCard);
         stack.Controls.Add(hotKeyCard);
+        stack.Controls.Add(shortcutCard);
         stack.Controls.Add(configCard);
         stack.Controls.Add(systemCard);
         _settingsPage.Controls.Add(stack);

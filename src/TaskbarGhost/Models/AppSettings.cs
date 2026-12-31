@@ -9,6 +9,7 @@ public sealed class AppSettings
     public const string DefaultHotKeyHideActive = "Ctrl+Alt+H";
     public const string DefaultHotKeyOpenRestoreList = "Ctrl+Alt+R";
     public const string DefaultHotKeyRestoreAll = "Ctrl+Alt+Shift+R";
+    public const string DefaultHotKeyToggleMainWindow = "Ctrl+Alt+T";
 
     public bool AutoRulesEnabled { get; set; } = true;
     public int ScanIntervalMs { get; set; } = DefaultScanIntervalMs;
@@ -18,6 +19,7 @@ public sealed class AppSettings
     public string HotKeyHideActive { get; set; } = DefaultHotKeyHideActive;
     public string HotKeyOpenRestoreList { get; set; } = DefaultHotKeyOpenRestoreList;
     public string HotKeyRestoreAll { get; set; } = DefaultHotKeyRestoreAll;
+    public string HotKeyToggleMainWindow { get; set; } = DefaultHotKeyToggleMainWindow;
     public List<WindowRule> Rules { get; set; } = new();
 
     public void Normalize()
@@ -26,6 +28,7 @@ public sealed class AppSettings
         HotKeyHideActive ??= DefaultHotKeyHideActive;
         HotKeyOpenRestoreList ??= DefaultHotKeyOpenRestoreList;
         HotKeyRestoreAll ??= DefaultHotKeyRestoreAll;
+        HotKeyToggleMainWindow ??= DefaultHotKeyToggleMainWindow;
         Rules ??= new List<WindowRule>();
     }
 }

@@ -27,6 +27,7 @@ public partial class MainForm : Form
     private readonly ConfigurationService _configurationService;
     private readonly LoggingService _logger;
     private readonly StartupService _startupService;
+    private readonly ShortcutService _shortcutService;
     private readonly WindowManager _windowManager;
     private readonly RuleEngine _ruleEngine;
     private readonly HotKeyManager _hotKeyManager = new();
@@ -34,6 +35,7 @@ public partial class MainForm : Form
     private readonly BindingSource _rulesBindingSource = new();
     private readonly BindingSource _hiddenBindingSource = new();
     private readonly TrayContextMenu _trayContextMenu;
+    private readonly QuickRestoreForm _quickRestoreForm;
     private readonly System.Windows.Forms.Timer _scanTimer = new();
     private readonly uint _taskbarCreatedMessage;
 
@@ -47,7 +49,7 @@ public partial class MainForm : Form
     private bool _powerEventsHooked;
 
     public MainForm()
-        : this(new ConfigurationService(), null, null, null)
+        : this(new ConfigurationService(), null, null, null, null)
     {
     }
 
@@ -55,11 +57,13 @@ public partial class MainForm : Form
         ConfigurationService configurationService,
         RecoveryService? recoveryService = null,
         LoggingService? logger = null,
-        StartupService? startupService = null)
+        StartupService? startupService = null,
+        ShortcutService? shortcutService = null)
     {
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
         _logger = logger ?? new LoggingService();
         _startupService = startupService ?? new StartupService();
+        _shortcutService = shortcutService ?? new ShortcutService();
         _windowManager = new WindowManager(recoveryService, _logger);
         _taskbarCreatedMessage = HotKeyManager.RegisterTaskbarCreatedMessage();
 
@@ -69,7 +73,14 @@ public partial class MainForm : Form
         InitializeComponent();
         Icon = TrayContextMenu.CreateAppIcon();
 
+        _quickRestoreForm = new QuickRestoreForm(
+            () => _allCurrentWindows.Where(static i => i.DisplayMode != WindowDisplayMode.Normal).ToList(),
+            OpenOrRestoreHiddenWindowByHandle,
+            RestoreAllManagedWindows,
+            ShowFromTray);
+
         _trayContextMenu = new TrayContextMenu(() => _windowManager.GetHiddenWindows());
+        _trayContextMenu.QuickRestoreRequested += (_, _) => OpenQuickRestorePopup();
         _trayContextMenu.ToggleMainWindowRequested += TrayContextMenu_ToggleMainWindowRequested;
         _trayContextMenu.RestoreWindowRequested += TrayContextMenu_RestoreWindowRequested;
         _trayContextMenu.RestoreAllRequested += TrayContextMenu_RestoreAllRequested;
@@ -176,6 +187,7 @@ public partial class MainForm : Form
         }
 
         _isClosing = true;
+        _quickRestoreForm.Hide();
         _scanTimer.Stop();
         PersistSettings();
         _ruleEngine.AutoRulesEnabled = false;
@@ -294,15 +306,36 @@ public partial class MainForm : Form
                 break;
 
             case HotKeyAction.OpenRestoreList:
-                ShowFromTray();
-                SwitchPage(NavPage.Hidden);
-                SetStatus("已通过快捷键打开隐藏窗口恢复列表。");
+                OpenQuickRestorePopup();
                 break;
 
             case HotKeyAction.RestoreAll:
                 RestoreAllManagedWindows();
                 break;
+
+            case HotKeyAction.ToggleMainWindow:
+                TrayContextMenu_ToggleMainWindowRequested(this, EventArgs.Empty);
+                break;
         }
+    }
+
+    public void OpenQuickRestorePopup()
+    {
+        if (_isClosing || IsDisposed)
+        {
+            return;
+        }
+
+        RefreshWindowsSync();
+        _quickRestoreForm.ShowAndRefresh();
+    }
+
+    private void OpenOrRestoreHiddenWindowByHandle(nint windowHandle)
+    {
+        _ruleEngine.MarkUserOverride(windowHandle);
+        var result = _windowManager.RestoreManagedWindow(windowHandle);
+        _windowManager.FocusWindow(windowHandle);
+        RefreshWindowsSync(windowHandle, result.IsSuccess ? $"已打开窗口：{result.Message}" : result.Message);
     }
 
     private void RegisterConfiguredHotKeys(bool showConflictInStatus)
@@ -316,7 +349,8 @@ public partial class MainForm : Form
         {
             [HotKeyAction.HideActiveWindow] = _settings.HotKeyHideActive,
             [HotKeyAction.OpenRestoreList] = _settings.HotKeyOpenRestoreList,
-            [HotKeyAction.RestoreAll] = _settings.HotKeyRestoreAll
+            [HotKeyAction.RestoreAll] = _settings.HotKeyRestoreAll,
+            [HotKeyAction.ToggleMainWindow] = _settings.HotKeyToggleMainWindow
         };
 
         var results = _hotKeyManager.RegisterAll(Handle, bindings);
@@ -325,7 +359,7 @@ public partial class MainForm : Form
         if (conflicts.Count == 0)
         {
             _hotKeyStatusLabel.ForeColor = Color.FromArgb(21, 128, 61);
-            _hotKeyStatusLabel.Text = $"全局快捷键已生效：隐藏活动窗口({_settings.HotKeyHideActive}) · 恢复列表({_settings.HotKeyOpenRestoreList}) · 全部恢复({_settings.HotKeyRestoreAll})";
+            _hotKeyStatusLabel.Text = $"全局快捷键已生效：隐藏({_settings.HotKeyHideActive}) · 快速打开({_settings.HotKeyOpenRestoreList}) · 全恢复({_settings.HotKeyRestoreAll}) · 显隐主界面({_settings.HotKeyToggleMainWindow})";
             _logger.Info("全局快捷键注册成功。");
         }
         else
@@ -423,10 +457,24 @@ public partial class MainForm : Form
             return;
         }
 
+        if (selected.DisplayMode == WindowDisplayMode.HideWindow)
+        {
+            OpenOrRestoreHiddenWindowByHandle(selected.Handle);
+            return;
+        }
+
         var focused = _windowManager.FocusWindow(selected.Handle);
         SetStatus(focused
             ? $"已定位并激活窗口：{selected.Title} ({selected.HandleHex})"
             : $"无法定位窗口：{selected.Title} ({selected.HandleHex})");
+    }
+
+    private void WindowGrid_CellDoubleClick(object? sender, DataGridViewCellEventArgs e)
+    {
+        if (e.RowIndex >= 0)
+        {
+            FocusSelectedWindow_Click(sender, EventArgs.Empty);
+        }
     }
 
     private void BatchProfileHideTaskbar_Click(object? sender, EventArgs e)
@@ -718,9 +766,7 @@ public partial class MainForm : Form
             return;
         }
 
-        _ruleEngine.MarkUserOverride(item.Handle);
-        var result = _windowManager.RestoreManagedWindow(item.Handle);
-        RefreshWindowsSync(actionMessage: result.Message);
+        OpenOrRestoreHiddenWindowByHandle(item.Handle);
     }
 
     private void RestoreAllButton_Click(object? sender, EventArgs e) => RestoreAllManagedWindows();
@@ -774,8 +820,43 @@ public partial class MainForm : Form
         _settings.HotKeyHideActive = _hotKeyHideActiveBox.Text.Trim();
         _settings.HotKeyOpenRestoreList = _hotKeyOpenRestoreBox.Text.Trim();
         _settings.HotKeyRestoreAll = _hotKeyRestoreAllBox.Text.Trim();
+        _settings.HotKeyToggleMainWindow = _hotKeyToggleMainBox.Text.Trim();
         PersistSettings();
         RegisterConfiguredHotKeys(showConflictInStatus: true);
+    }
+
+    private void DesktopShortcutButton_Click(object? sender, EventArgs e)
+    {
+        var hasShortcut = _shortcutService.HasDesktopShortcut();
+        var ok = hasShortcut
+            ? _shortcutService.RemoveDesktopShortcut(out var msg)
+            : _shortcutService.CreateDesktopShortcut(out msg);
+        if (ok) _logger.Info(msg); else _logger.Warn(msg);
+        UpdateShortcutControls();
+        SetStatus(msg);
+    }
+
+    private void StartMenuShortcutButton_Click(object? sender, EventArgs e)
+    {
+        var hasShortcut = _shortcutService.HasStartMenuShortcut();
+        var ok = hasShortcut
+            ? _shortcutService.RemoveStartMenuShortcut(out var msg)
+            : _shortcutService.CreateStartMenuShortcut(out msg);
+        if (ok) _logger.Info(msg); else _logger.Warn(msg);
+        UpdateShortcutControls();
+        SetStatus(msg);
+    }
+
+    private void UpdateShortcutControls()
+    {
+        var hasDesktop = _shortcutService.HasDesktopShortcut();
+        var hasStartMenu = _shortcutService.HasStartMenuShortcut();
+
+        _desktopShortcutButton.Text = hasDesktop ? "移除桌面快捷方式" : "创建桌面快捷方式";
+        _desktopShortcutButton.Variant = hasDesktop ? PillButtonVariant.Secondary : PillButtonVariant.Primary;
+
+        _startMenuShortcutButton.Text = hasStartMenu ? "移除开始菜单快捷方式" : "创建开始菜单快捷方式";
+        _shortcutStatusLabel.Text = $"桌面快捷方式：{(hasDesktop ? "已创建" : "未创建")}   |   开始菜单快捷方式：{(hasStartMenu ? "已创建" : "未创建")}";
     }
 
     private void OpenLogsFolderButton_Click(object? sender, EventArgs e)
@@ -946,6 +1027,8 @@ public partial class MainForm : Form
             _hotKeyHideActiveBox.Text = _settings.HotKeyHideActive;
             _hotKeyOpenRestoreBox.Text = _settings.HotKeyOpenRestoreList;
             _hotKeyRestoreAllBox.Text = _settings.HotKeyRestoreAll;
+            _hotKeyToggleMainBox.Text = _settings.HotKeyToggleMainWindow;
+            UpdateShortcutControls();
         }
         finally
         {
@@ -1141,6 +1224,7 @@ public partial class MainForm : Form
         _batchRestoreButton.Enabled = selected is not null;
         _createRuleFromWindowButton.Enabled = selected is not null;
         _focusWindowButton.Enabled = selected is not null;
+        _focusWindowButton.Text = selected?.DisplayMode == WindowDisplayMode.HideWindow ? "恢复并打开" : "定位窗口";
 
         UpdateSelectedWindowDetailPanel(selected);
     }

@@ -30,7 +30,8 @@ internal static class Program
             new ConfigurationService(),
             new RecoveryService(logger: logger),
             logger,
-            new StartupService()));
+            new StartupService(),
+            new ShortcutService()));
         logger.Info("TaskbarGhost 已正常退出。");
     }
 }
