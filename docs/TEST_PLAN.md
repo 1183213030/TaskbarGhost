@@ -20,6 +20,13 @@
 - [x] T005 Alt+Tab 验证：实机确认 `DeleteTab` 前后 `ExStyle` 不变（无 `WS_EX_TOOLWINDOW` 写入）、窗口可见、非 Cloaked 且满足 Windows Alt+Tab 根拥有者弹出资格（可配合人工按 `Alt+Tab` 直观复核）。
 - [x] 自动化测试：`13 / 13` 项 xUnit 测试通过（含 `TaskbarManager` 单元测试与实机 WinForms STA 窗口 `ITaskbarList` 集成测试）；主程序实机启动并正常退出。
 
+## Phase 3 验证结果
+- [x] 封装 `GetWindowPlacement` / `SetWindowPlacement` / `ShowWindow(SW_HIDE / SW_SHOW)` / `SetForegroundWindow`，严禁调用 `Process.Kill()` 或关闭窗口。
+- [x] 实现 `WindowVisibilityManager`、`WindowManager` 与系统托盘 `TrayContextMenu`（支持打开主界面、已隐藏窗口子菜单逐个恢复、恢复全部窗口、安全退出）。
+- [x] T006 / T007 实机验证（Windows 10 22H2）：实机记事本（普通态 `ShowCmd=1`）与 Chrome（最大化态 `ShowCmd=3`）执行 `SW_HIDE` 后均从桌面和任务栏消失且进程持续运行（`ProcessAlive=True`）；恢复后 `IsWindowVisible=True`，原始 `ShowCmd` 与 `NormalPosition` 坐标完全一致（`MatchRect=True`），任务栏按钮同步复原。
+- [x] 回归测试（T003 / T004 / T005 / T010 / T011）：实机复测 Chrome `DeleteTab` / `AddTab` 及 `ExStyle` 零改动通过；托盘菜单动态子菜单重建与点击恢复测试通过；`TaskbarGhost.exe` 启动并安全退出（`ExitCode=0`）。
+- [x] 自动化测试：`19 / 19` 项 xUnit 测试全部通过（0 警告、0 错误）。
+
 | 编号 | 测试项目 | 验收标准 | 阶段 |
 |---|---|---|---|
 | T001 | 枚举运行窗口 | 正确发现普通桌面窗口 | Phase 1 |

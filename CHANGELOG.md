@@ -4,6 +4,12 @@ All notable changes to **TaskbarGhost** will be documented in this file.
 
 ## [Unreleased]
 
+### Phase 3 - Window Hide & Restore
+- Added `WINDOWPLACEMENT` / `ShowWindow` / `SetForegroundWindow` Win32 wrappers (`Native/WindowPlacement.cs`) and serializable `WindowPlacementSnapshot` model.
+- Added `WindowVisibilityManager` and `WindowManager` to hide windows with `SW_HIDE` while keeping target processes running, save/restore original window placement and show state, validate `HWND + PID` on restore, and merge visible and hidden windows in the main list.
+- Added `TrayContextMenu` (`NotifyIcon` + dynamic hidden-window restore submenu + restore-all + safe exit) and integrated Mode 2 / Mode 3 controls into `MainForm`.
+- Added xUnit unit tests, TrayContextMenu tests, and live Windows 10 WinForms STA hide/restore integration tests.
+
 ### Phase 2 - Taskbar Button Management
 - Added `ITaskbarList` COM interop wrapper (`TaskbarListClient`) supporting `HrInit`, `DeleteTab`, `AddTab`, and `Reinitialize` without mutating `WS_EX_TOOLWINDOW`.
 - Added `WindowDisplayMode`, `WindowState`, `WindowOperationResult`, `WindowListItem`, `WindowStateStore`, and `TaskbarManager` with duplicate operation protection, HWND+PID reuse validation, failure state retention, and full restore support.

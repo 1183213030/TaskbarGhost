@@ -38,6 +38,26 @@ public sealed class WindowStateStore
         }
     }
 
+    public int HiddenWindowCount
+    {
+        get
+        {
+            lock (_syncRoot)
+            {
+                var count = 0;
+                foreach (var state in _states.Values)
+                {
+                    if (state.IsWindowHidden)
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
+    }
+
     public bool TryGet(nint handle, out WindowState state)
     {
         lock (_syncRoot)
@@ -77,6 +97,19 @@ public sealed class WindowStateStore
         lock (_syncRoot)
         {
             return _states.Values.Where(static state => state.IsTaskbarButtonHidden).ToList();
+        }
+    }
+
+    public IReadOnlyList<WindowState> GetHiddenWindows()
+    {
+        lock (_syncRoot)
+        {
+            return _states.Values
+                .Where(static state => state.IsWindowHidden)
+                .OrderBy(static state => state.ProcessName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(static state => state.Title, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(static state => state.Handle)
+                .ToList();
         }
     }
 
