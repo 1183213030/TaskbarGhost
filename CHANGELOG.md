@@ -2,7 +2,13 @@
 
 All notable changes to **TaskbarGhost** will be documented in this file.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-31
+
+### Phase 6 - Release Packaging
+- Bumped project version to `1.0.0` and disabled Release PDB generation for clean portable distributions.
+- Upgraded `scripts/publish.ps1` to support `framework-dependent`, `self-contained`, and single-file `self-contained` builds, automatic ZIP packaging, and portable .NET SHA256 checksum generation (`releases/SHA256SUMS.txt`).
+- Published and verified all three Windows 10 x64 Release packages on live Windows 10 22H2 (0 warnings, 0 errors, 28/28 Release xUnit tests passing, all Release EXEs verified for startup and clean exit).
+- Finalized `README.md` (install, usage, uninstall, publish comparison, reproducible build guide), `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, and `docs/TEST_PLAN.md`.
 
 ### Phase 5 - Stability, Recovery & Security
 - Added `LoggingService` (thread-safe daily file logs under `%LocalAppData%\TaskbarGhost\logs`), `RecoveryService` (atomic `recovery-state.json` persistence with HWND+PID validation, failure retention, and automatic startup crash recovery), and `StartupService` (per-user `HKCU\...\Run` startup toggle).
