@@ -24,7 +24,9 @@ partial class MainForm
     // Header
     private Label _pageTitleLabel = null!;
     private Label _autoRulesStatusBadge = null!;
+    private FluentPillButton _headerHideToTrayButton = null!;
     private FluentPillButton _headerRestoreAllButton = null!;
+    private FluentPillButton _sidebarExitButton = null!;
 
     // Pages
     private Panel _windowsPage = null!;
@@ -74,6 +76,9 @@ partial class MainForm
     // Settings page
     private FluentToggleSwitch _settingsAutoRulesToggle = null!;
     private FluentToggleSwitch _startupToggle = null!;
+    private FluentToggleSwitch _closeToTrayToggle = null!;
+    private FluentToggleSwitch _minimizeToTrayToggle = null!;
+    private FluentToggleSwitch _hideSelfTaskbarToggle = null!;
     private NumericUpDown _scanIntervalInput = null!;
     private TextBox _hotKeyHideActiveBox = null!;
     private TextBox _hotKeyOpenRestoreBox = null!;
@@ -196,20 +201,40 @@ partial class MainForm
         navPanel.Controls.Add(_navHiddenButton);
         navPanel.Controls.Add(_navSettingsButton);
 
+        var sidebarFooterPanel = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 76,
+            BackColor = Color.Transparent
+        };
+
+        _sidebarExitButton = new FluentPillButton
+        {
+            Text = "安全退出程序",
+            Variant = PillButtonVariant.Secondary,
+            Size = new Size(164, 34),
+            CornerRadius = 10,
+            Location = new Point(0, 4)
+        };
+        _sidebarExitButton.Click += (_, _) => ExitApplication();
+
         var footerBadge = new Label
         {
             Dock = DockStyle.Bottom,
-            Height = 32,
-            Text = "Windows 10 x64 · 普通权限",
+            Height = 28,
+            Text = "v1.1.0 · x64 普通权限",
             Font = UiTheme.CreateFont(8F),
             ForeColor = UiTheme.TextSecondary,
             TextAlign = ContentAlignment.MiddleLeft,
             Padding = new Padding(8, 0, 0, 0)
         };
 
+        sidebarFooterPanel.Controls.Add(_sidebarExitButton);
+        sidebarFooterPanel.Controls.Add(footerBadge);
+
         _sidebarPanel.Controls.Add(navPanel);
         _sidebarPanel.Controls.Add(brandPanel);
-        _sidebarPanel.Controls.Add(footerBadge);
+        _sidebarPanel.Controls.Add(sidebarFooterPanel);
     }
 
     private static SidebarNavButton CreateNavButton(string text, VectorIconKind icon, bool active) => new()
@@ -257,6 +282,16 @@ partial class MainForm
             Padding = new Padding(0, 5, 0, 0)
         };
 
+        _headerHideToTrayButton = new FluentPillButton
+        {
+            Text = "隐藏到托盘",
+            IconKind = VectorIconKind.EyeOff,
+            Variant = PillButtonVariant.Secondary,
+            Size = new Size(122, 34),
+            Margin = new Padding(8, 0, 0, 0)
+        };
+        _headerHideToTrayButton.Click += (_, _) => HideToTray();
+
         _headerRestoreAllButton = new FluentPillButton
         {
             Text = "恢复全部窗口",
@@ -279,6 +314,7 @@ partial class MainForm
             Margin = new Padding(0, 3, 0, 0)
         };
 
+        headerRightFlow.Controls.Add(_headerHideToTrayButton);
         headerRightFlow.Controls.Add(_headerRestoreAllButton);
         headerRightFlow.Controls.Add(_autoRulesStatusBadge);
 
@@ -826,6 +862,30 @@ partial class MainForm
             intervalLabel, _scanIntervalInput, _saveSettingsButton
         });
 
+        // Card 1B: Self Visibility & Tray Behavior
+        var selfHideCard = new RoundedCardPanel { Size = new Size(760, 176), Margin = new Padding(0, 0, 0, 12) };
+        var selfHideTitle = new Label { Text = "TaskbarGhost 自身隐藏与托盘行为", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
+
+        var closeToTrayLabel = new Label { Text = "点击关闭按钮时隐藏到系统托盘（通过托盘“安全退出”或左下角按钮彻底退出）", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 52), AutoSize = true };
+        _closeToTrayToggle = new FluentToggleSwitch { Location = new Point(540, 48), Size = new Size(46, 24), Checked = true };
+        _closeToTrayToggle.CheckedChanged += SelfTraySettingToggle_CheckedChanged;
+
+        var minimizeToTrayLabel = new Label { Text = "最小化主窗口时隐藏到系统托盘（双击托盘图标随时唤回）", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 92), AutoSize = true };
+        _minimizeToTrayToggle = new FluentToggleSwitch { Location = new Point(540, 88), Size = new Size(46, 24), Checked = true };
+        _minimizeToTrayToggle.CheckedChanged += SelfTraySettingToggle_CheckedChanged;
+
+        var hideSelfTaskbarLabel = new Label { Text = "主界面打开时也隐藏 TaskbarGhost 自身的任务栏图标", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 132), AutoSize = true };
+        _hideSelfTaskbarToggle = new FluentToggleSwitch { Location = new Point(540, 128), Size = new Size(46, 24), Checked = false };
+        _hideSelfTaskbarToggle.CheckedChanged += SelfTraySettingToggle_CheckedChanged;
+
+        selfHideCard.Controls.AddRange(new Control[]
+        {
+            selfHideTitle,
+            closeToTrayLabel, _closeToTrayToggle,
+            minimizeToTrayLabel, _minimizeToTrayToggle,
+            hideSelfTaskbarLabel, _hideSelfTaskbarToggle
+        });
+
         // Card 2: Global Hotkeys
         var hotKeyCard = new RoundedCardPanel { Size = new Size(760, 210), Margin = new Padding(0, 0, 0, 12) };
         var hotKeyTitle = new Label { Text = "全局快捷键与冲突处理", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
@@ -904,6 +964,7 @@ partial class MainForm
         systemCard.Controls.AddRange(new Control[] { systemTitle, systemDesc, _openWindowsTaskbarSettingsButton });
 
         stack.Controls.Add(scanCard);
+        stack.Controls.Add(selfHideCard);
         stack.Controls.Add(hotKeyCard);
         stack.Controls.Add(configCard);
         stack.Controls.Add(systemCard);

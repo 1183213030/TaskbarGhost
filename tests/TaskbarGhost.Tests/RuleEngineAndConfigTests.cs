@@ -249,7 +249,7 @@ public class RuleEngineAndConfigTests
                     using var form = new TaskbarGhost.UI.MainForm(configService);
                     form.Show();
                     Application.DoEvents();
-                    form.Close();
+                    form.ExitApplication();
                     Application.DoEvents();
                 }
                 catch (Exception ex)
@@ -265,6 +265,77 @@ public class RuleEngineAndConfigTests
             Assert.Null(staException);
             var reloaded = configService.Load();
             Assert.True(reloaded.AutoRulesEnabled);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void MainForm_SupportsSelfHideToTrayHideSelfTaskbarAndEmbeddedAppIcon()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarGhost_SelfHideTest_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        Exception? staException = null;
+        bool hiddenAfterCloseToTray = false;
+        bool showInTaskbarWhileHidden = true;
+        bool visibleAfterShowFromTray = false;
+        bool showInTaskbarWhenSelfHidden = true;
+        Size iconSize = Size.Empty;
+
+        try
+        {
+            var configService = new ConfigurationService(Path.Combine(tempDir, "config.json"));
+            configService.Save(new AppSettings
+            {
+                CloseToTray = true,
+                MinimizeToTray = true,
+                HideSelfFromTaskbar = true
+            });
+
+            var staThread = new Thread(() =>
+            {
+                try
+                {
+                    using var form = new TaskbarGhost.UI.MainForm(configService);
+                    iconSize = form.Icon?.Size ?? Size.Empty;
+                    form.Show();
+                    Application.DoEvents();
+                    showInTaskbarWhenSelfHidden = form.ShowInTaskbar;
+
+                    // UserClosing hides to tray instead of exiting
+                    form.Close();
+                    Application.DoEvents();
+                    hiddenAfterCloseToTray = !form.Visible && !form.IsDisposed;
+                    showInTaskbarWhileHidden = form.ShowInTaskbar;
+
+                    form.ShowFromTray();
+                    Application.DoEvents();
+                    visibleAfterShowFromTray = form.Visible;
+
+                    form.ExitApplication();
+                    Application.DoEvents();
+                }
+                catch (Exception ex)
+                {
+                    staException = ex;
+                }
+            });
+
+            staThread.SetApartmentState(ApartmentState.STA);
+            staThread.Start();
+            staThread.Join();
+
+            Assert.Null(staException);
+            Assert.True(iconSize.Width >= 16 && iconSize.Height >= 16);
+            Assert.False(showInTaskbarWhenSelfHidden);
+            Assert.True(hiddenAfterCloseToTray);
+            Assert.False(showInTaskbarWhileHidden);
+            Assert.True(visibleAfterShowFromTray);
         }
         finally
         {
