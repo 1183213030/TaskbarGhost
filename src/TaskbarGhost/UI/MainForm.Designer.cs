@@ -73,10 +73,17 @@ partial class MainForm
 
     // Settings page
     private FluentToggleSwitch _settingsAutoRulesToggle = null!;
+    private FluentToggleSwitch _startupToggle = null!;
     private NumericUpDown _scanIntervalInput = null!;
+    private TextBox _hotKeyHideActiveBox = null!;
+    private TextBox _hotKeyOpenRestoreBox = null!;
+    private TextBox _hotKeyRestoreAllBox = null!;
+    private Label _hotKeyStatusLabel = null!;
     private Label _configPathValueLabel = null!;
     private FluentPillButton _saveSettingsButton = null!;
+    private FluentPillButton _saveHotKeysButton = null!;
     private FluentPillButton _openConfigFolderButton = null!;
+    private FluentPillButton _openLogsFolderButton = null!;
     private FluentPillButton _resetConfigButton = null!;
     private FluentPillButton _openWindowsTaskbarSettingsButton = null!;
 
@@ -87,7 +94,9 @@ partial class MainForm
     {
         if (disposing)
         {
+            CleanupSystemHooks();
             _scanTimer.Dispose();
+            _hotKeyManager.Dispose();
             _trayContextMenu.Dispose();
             _windowManager.Dispose();
             components?.Dispose();
@@ -779,54 +788,104 @@ partial class MainForm
             BackColor = Color.Transparent
         };
 
-        // Card 1: Rule Engine & Scan Interval
-        var scanCard = new RoundedCardPanel { Size = new Size(760, 152), Margin = new Padding(0, 0, 0, 12) };
-        var scanTitle = new Label { Text = "自动扫描与规则调度", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
+        // Card 1: Rule Engine, Scan Interval & Startup
+        var scanCard = new RoundedCardPanel { Size = new Size(760, 192), Margin = new Padding(0, 0, 0, 12) };
+        var scanTitle = new Label { Text = "自动扫描、规则调度与开机启动", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
         var autoLabel = new Label { Text = "启用自动规则总开关（发现新窗口时自动按路径规则处理）", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 52), AutoSize = true };
         _settingsAutoRulesToggle = new FluentToggleSwitch { Location = new Point(440, 48), Size = new Size(46, 24), Checked = true };
         _settingsAutoRulesToggle.CheckedChanged += SettingsAutoRulesToggle_CheckedChanged;
 
-        var intervalLabel = new Label { Text = "新窗口定时扫描间隔（毫秒，建议 1000 ms）", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 96), AutoSize = true };
+        var startupLabel = new Label { Text = "开机自动启动（仅写入当前用户 HKCU Run，不申请管理员权限）", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 92), AutoSize = true };
+        _startupToggle = new FluentToggleSwitch { Location = new Point(440, 88), Size = new Size(46, 24), Checked = false };
+        _startupToggle.CheckedChanged += StartupToggle_CheckedChanged;
+
+        var intervalLabel = new Label { Text = "新窗口定时扫描间隔（毫秒，建议 1000 ms）", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 136), AutoSize = true };
         _scanIntervalInput = new NumericUpDown
         {
             Minimum = AppSettings.MinScanIntervalMs,
             Maximum = AppSettings.MaxScanIntervalMs,
             Increment = 250,
             Value = AppSettings.DefaultScanIntervalMs,
-            Location = new Point(320, 93),
+            Location = new Point(320, 133),
             Width = 100
         };
         _saveSettingsButton = new FluentPillButton
         {
             Text = "保存设置",
             Variant = PillButtonVariant.Primary,
-            Location = new Point(440, 89),
+            Location = new Point(440, 129),
             Size = new Size(100, 32),
             CornerRadius = 10
         };
         _saveSettingsButton.Click += SaveSettingsButton_Click;
 
-        scanCard.Controls.AddRange(new Control[] { scanTitle, autoLabel, _settingsAutoRulesToggle, intervalLabel, _scanIntervalInput, _saveSettingsButton });
+        scanCard.Controls.AddRange(new Control[]
+        {
+            scanTitle, autoLabel, _settingsAutoRulesToggle,
+            startupLabel, _startupToggle,
+            intervalLabel, _scanIntervalInput, _saveSettingsButton
+        });
 
-        // Card 2: Config & Rollback
+        // Card 2: Global Hotkeys
+        var hotKeyCard = new RoundedCardPanel { Size = new Size(760, 210), Margin = new Padding(0, 0, 0, 12) };
+        var hotKeyTitle = new Label { Text = "全局快捷键与冲突处理", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
+        var hk1Label = new Label { Text = "隐藏当前活动窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 52), AutoSize = true };
+        _hotKeyHideActiveBox = new TextBox { Location = new Point(160, 48), Width = 180, Text = AppSettings.DefaultHotKeyHideActive };
+
+        var hk2Label = new Label { Text = "打开恢复窗口列表：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 88), AutoSize = true };
+        _hotKeyOpenRestoreBox = new TextBox { Location = new Point(160, 84), Width = 180, Text = AppSettings.DefaultHotKeyOpenRestoreList };
+
+        var hk3Label = new Label { Text = "恢复全部受控窗口：", ForeColor = UiTheme.TextSecondary, Location = new Point(18, 124), AutoSize = true };
+        _hotKeyRestoreAllBox = new TextBox { Location = new Point(160, 120), Width = 180, Text = AppSettings.DefaultHotKeyRestoreAll };
+
+        _saveHotKeysButton = new FluentPillButton
+        {
+            Text = "保存并应用快捷键",
+            Variant = PillButtonVariant.Primary,
+            Location = new Point(360, 117),
+            Size = new Size(150, 32),
+            CornerRadius = 10
+        };
+        _saveHotKeysButton.Click += SaveHotKeysButton_Click;
+
+        _hotKeyStatusLabel = new Label
+        {
+            Location = new Point(18, 160),
+            Size = new Size(720, 38),
+            ForeColor = UiTheme.TextSecondary,
+            Text = "格式示例：Ctrl+Alt+H、Ctrl+Alt+Shift+R（留空则禁用该项）"
+        };
+
+        hotKeyCard.Controls.AddRange(new Control[]
+        {
+            hotKeyTitle, hk1Label, _hotKeyHideActiveBox,
+            hk2Label, _hotKeyOpenRestoreBox,
+            hk3Label, _hotKeyRestoreAllBox,
+            _saveHotKeysButton, _hotKeyStatusLabel
+        });
+
+        // Card 3: Config, Logs & Rollback
         var configCard = new RoundedCardPanel { Size = new Size(760, 140), Margin = new Padding(0, 0, 0, 12) };
-        var configTitle = new Label { Text = "配置文件与安全回滚", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
+        var configTitle = new Label { Text = "配置、日志与安全回滚", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
         _configPathValueLabel = new Label { Text = string.Empty, ForeColor = UiTheme.TextSecondary, Location = new Point(18, 48), Size = new Size(720, 24), AutoEllipsis = true };
 
         _openConfigFolderButton = new FluentPillButton { Text = "打开配置目录", IconKind = VectorIconKind.ExternalLink, Variant = PillButtonVariant.Secondary, Location = new Point(18, 86), Size = new Size(134, 34), CornerRadius = 10 };
         _openConfigFolderButton.Click += OpenConfigFolderButton_Click;
 
-        _resetConfigButton = new FluentPillButton { Text = "重置默认配置（自动备份）", Variant = PillButtonVariant.Danger, Location = new Point(166, 86), Size = new Size(188, 34), CornerRadius = 10 };
+        _openLogsFolderButton = new FluentPillButton { Text = "打开日志目录", IconKind = VectorIconKind.ExternalLink, Variant = PillButtonVariant.Secondary, Location = new Point(164, 86), Size = new Size(134, 34), CornerRadius = 10 };
+        _openLogsFolderButton.Click += OpenLogsFolderButton_Click;
+
+        _resetConfigButton = new FluentPillButton { Text = "重置默认配置（自动备份）", Variant = PillButtonVariant.Danger, Location = new Point(310, 86), Size = new Size(188, 34), CornerRadius = 10 };
         _resetConfigButton.Click += ResetConfigButton_Click;
 
-        configCard.Controls.AddRange(new Control[] { configTitle, _configPathValueLabel, _openConfigFolderButton, _resetConfigButton });
+        configCard.Controls.AddRange(new Control[] { configTitle, _configPathValueLabel, _openConfigFolderButton, _openLogsFolderButton, _resetConfigButton });
 
-        // Card 3: System tray & security boundary
+        // Card 4: System tray & security boundary
         var systemCard = new RoundedCardPanel { Size = new Size(760, 152), Margin = new Padding(0) };
         var systemTitle = new Label { Text = "Windows 通知区域与安全边界", Font = UiTheme.CreateFont(10.5F, FontStyle.Bold), ForeColor = UiTheme.TextPrimary, Location = new Point(18, 14), AutoSize = true };
         var systemDesc = new Label
         {
-            Text = "TaskbarGhost 仅管理窗口显示与任务栏按钮状态：无 DLL 注入、不修改系统或第三方文件、不终止目标进程、不自动提权，正常退出时自动恢复全部受控窗口。第三方软件的右下角托盘图标可通过 Windows 原生设置管理。",
+            Text = "TaskbarGhost 仅管理窗口显示与任务栏按钮状态：无 DLL 注入、不修改系统或第三方文件、不终止目标进程、不自动提权，正常退出时自动恢复全部受控窗口，异常崩溃后下次启动自动尝试恢复。",
             ForeColor = UiTheme.TextSecondary,
             Location = new Point(18, 46),
             Size = new Size(720, 44)
@@ -845,6 +904,7 @@ partial class MainForm
         systemCard.Controls.AddRange(new Control[] { systemTitle, systemDesc, _openWindowsTaskbarSettingsButton });
 
         stack.Controls.Add(scanCard);
+        stack.Controls.Add(hotKeyCard);
         stack.Controls.Add(configCard);
         stack.Controls.Add(systemCard);
         _settingsPage.Controls.Add(stack);

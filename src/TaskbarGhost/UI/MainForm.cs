@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using Microsoft.Win32;
 using TaskbarGhost.Core;
 using TaskbarGhost.Models;
+using TaskbarGhost.Native;
 using TaskbarGhost.Services;
 
 namespace TaskbarGhost.UI;
@@ -23,13 +25,17 @@ public partial class MainForm : Form
     }
 
     private readonly ConfigurationService _configurationService;
-    private readonly WindowManager _windowManager = new();
+    private readonly LoggingService _logger;
+    private readonly StartupService _startupService;
+    private readonly WindowManager _windowManager;
     private readonly RuleEngine _ruleEngine;
+    private readonly HotKeyManager _hotKeyManager = new();
     private readonly BindingSource _windowBindingSource = new();
     private readonly BindingSource _rulesBindingSource = new();
     private readonly BindingSource _hiddenBindingSource = new();
     private readonly TrayContextMenu _trayContextMenu;
     private readonly System.Windows.Forms.Timer _scanTimer = new();
+    private readonly uint _taskbarCreatedMessage;
 
     private AppSettings _settings;
     private List<WindowListItem> _allCurrentWindows = new();
@@ -37,15 +43,25 @@ public partial class MainForm : Form
     private bool _syncingToggle;
     private bool _isScanInFlight;
     private bool _isClosing;
+    private bool _powerEventsHooked;
 
     public MainForm()
-        : this(new ConfigurationService())
+        : this(new ConfigurationService(), null, null, null)
     {
     }
 
-    internal MainForm(ConfigurationService configurationService)
+    internal MainForm(
+        ConfigurationService configurationService,
+        RecoveryService? recoveryService = null,
+        LoggingService? logger = null,
+        StartupService? startupService = null)
     {
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
+        _logger = logger ?? new LoggingService();
+        _startupService = startupService ?? new StartupService();
+        _windowManager = new WindowManager(recoveryService, _logger);
+        _taskbarCreatedMessage = HotKeyManager.RegisterTaskbarCreatedMessage();
+
         _settings = _configurationService.Load();
         _ruleEngine = new RuleEngine(_settings.Rules, _settings.AutoRulesEnabled);
 
@@ -65,7 +81,7 @@ public partial class MainForm : Form
         _rulesGrid.DataSource = _rulesBindingSource;
         _hiddenGrid.DataSource = _hiddenBindingSource;
 
-        _configPathValueLabel.Text = $"配置文件位置：{_configurationService.ConfigFilePath}";
+        _configPathValueLabel.Text = $"配置文件：{_configurationService.ConfigFilePath}  |  日志目录：{_logger.LogDirectory}";
         SyncSettingsControls();
         RefreshRulesView();
         RefreshWindowsSync();
@@ -78,6 +94,18 @@ public partial class MainForm : Form
     {
         base.OnShown(e);
         _trayContextMenu.Visible = true;
+
+        var recoveryReport = _windowManager.RunStartupRecovery();
+        if (recoveryReport.TotalFound > 0)
+        {
+            var msg = recoveryReport.FailedCount == 0
+                ? $"已从上次异常状态恢复 {recoveryReport.RestoredCount} 个窗口（清理失效记录 {recoveryReport.StaleCleanedCount} 条）。"
+                : $"启动恢复：成功 {recoveryReport.RestoredCount} 个，失败 {recoveryReport.FailedCount} 个（已保留未恢复记录，详见日志）。";
+            RefreshWindowsSync(actionMessage: msg);
+        }
+
+        RegisterConfiguredHotKeys(showConflictInStatus: true);
+        HookSystemEvents();
         _scanTimer.Start();
     }
 
@@ -87,9 +115,166 @@ public partial class MainForm : Form
         _scanTimer.Stop();
         PersistSettings();
         _ruleEngine.AutoRulesEnabled = false;
-        _windowManager.RestoreAllManagedWindows();
+        _hotKeyManager.UnregisterAll();
+
+        var restoreResults = _windowManager.RestoreAllManagedWindows();
+        var failedRestores = restoreResults
+            .Where(static r => !r.IsSuccess && r.Status != WindowOperationStatus.WindowNotFound && r.Status != WindowOperationStatus.ProcessMismatch)
+            .ToList();
+
+        if (failedRestores.Count > 0)
+        {
+            var detailText = string.Join(Environment.NewLine, failedRestores.Select(static r => $"- [0x{r.Handle:X}] {r.Message}"));
+            _logger.Error($"退出恢复存在 {failedRestores.Count} 项失败，已保留持久化恢复记录：{detailText}");
+
+            if (e.CloseReason != CloseReason.WindowsShutDown)
+            {
+                MessageBox.Show(
+                    this,
+                    $"以下受控窗口未能完成恢复，状态记录已保留，下次启动 TaskbarGhost 将自动重试恢复：\n\n{detailText}",
+                    "窗口恢复告警",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+        }
+
         _trayContextMenu.Visible = false;
+        CleanupSystemHooks();
         base.OnFormClosing(e);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (HotKeyManager.IsHotKeyMessage(m.Msg))
+        {
+            if (_hotKeyManager.TryResolveAction(m.WParam.ToInt32(), out var action))
+            {
+                HandleHotKeyAction(action);
+                return;
+            }
+        }
+        else if (_taskbarCreatedMessage != 0 && m.Msg == (int)_taskbarCreatedMessage)
+        {
+            HandleExplorerRestartMessage();
+        }
+
+        base.WndProc(ref m);
+    }
+
+    private void HookSystemEvents()
+    {
+        if (_powerEventsHooked)
+        {
+            return;
+        }
+
+        SystemEvents.PowerModeChanged += SystemEvents_PowerModeChanged;
+        _powerEventsHooked = true;
+    }
+
+    private void CleanupSystemHooks()
+    {
+        if (!_powerEventsHooked)
+        {
+            return;
+        }
+
+        SystemEvents.PowerModeChanged -= SystemEvents_PowerModeChanged;
+        _powerEventsHooked = false;
+    }
+
+    private void SystemEvents_PowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.Resume || _isClosing || IsDisposed)
+        {
+            return;
+        }
+
+        _logger.Info("检测到系统从休眠/睡眠恢复，正在重新校验受控窗口与任务栏状态。");
+        if (InvokeRequired)
+        {
+            BeginInvoke(HandleExplorerRestartMessage);
+        }
+        else
+        {
+            HandleExplorerRestartMessage();
+        }
+    }
+
+    private void HandleExplorerRestartMessage()
+    {
+        if (_isClosing || IsDisposed)
+        {
+            return;
+        }
+
+        var results = _windowManager.HandleExplorerRestart();
+        _trayContextMenu.Visible = false;
+        _trayContextMenu.Visible = true;
+
+        var succeeded = results.Count(static r => r.Status == WindowOperationStatus.Succeeded);
+        var failed = results.Count(static r => !r.IsSuccess);
+        var msg = results.Count == 0
+            ? "检测到 Explorer 重启，已重新初始化 ITaskbarList。"
+            : $"检测到 Explorer 重启，已重新应用任务栏状态（成功 {succeeded} 项，失败 {failed} 项）。";
+        RefreshWindowsSync(actionMessage: msg);
+    }
+
+    private void HandleHotKeyAction(HotKeyAction action)
+    {
+        switch (action)
+        {
+            case HotKeyAction.HideActiveWindow:
+                var hideResult = _windowManager.HideActiveForegroundWindow();
+                RefreshWindowsSync(hideResult.Handle == nint.Zero ? null : hideResult.Handle, hideResult.Message);
+                break;
+
+            case HotKeyAction.OpenRestoreList:
+                TrayContextMenu_OpenMainWindowRequested(this, EventArgs.Empty);
+                SwitchPage(NavPage.Hidden);
+                SetStatus("已通过快捷键打开隐藏窗口恢复列表。");
+                break;
+
+            case HotKeyAction.RestoreAll:
+                RestoreAllManagedWindows();
+                break;
+        }
+    }
+
+    private void RegisterConfiguredHotKeys(bool showConflictInStatus)
+    {
+        if (!IsHandleCreated)
+        {
+            return;
+        }
+
+        var bindings = new Dictionary<HotKeyAction, string>
+        {
+            [HotKeyAction.HideActiveWindow] = _settings.HotKeyHideActive,
+            [HotKeyAction.OpenRestoreList] = _settings.HotKeyOpenRestoreList,
+            [HotKeyAction.RestoreAll] = _settings.HotKeyRestoreAll
+        };
+
+        var results = _hotKeyManager.RegisterAll(Handle, bindings);
+        var conflicts = results.Where(static r => !r.Succeeded).ToList();
+
+        if (conflicts.Count == 0)
+        {
+            _hotKeyStatusLabel.ForeColor = Color.FromArgb(21, 128, 61);
+            _hotKeyStatusLabel.Text = $"全局快捷键已生效：隐藏活动窗口({_settings.HotKeyHideActive}) · 恢复列表({_settings.HotKeyOpenRestoreList}) · 全部恢复({_settings.HotKeyRestoreAll})";
+            _logger.Info("全局快捷键注册成功。");
+        }
+        else
+        {
+            var conflictSummary = string.Join("；", conflicts.Select(static c => c.Message));
+            _hotKeyStatusLabel.ForeColor = UiTheme.DangerRed;
+            _hotKeyStatusLabel.Text = conflictSummary;
+            _logger.Warn($"全局快捷键存在冲突或格式错误：{conflictSummary}");
+            if (showConflictInStatus)
+            {
+                SetStatus($"快捷键提示：{conflictSummary}");
+            }
+        }
     }
 
     private void SwitchPage(NavPage page)
@@ -404,6 +589,42 @@ public partial class MainForm : Form
 
     private void SettingsAutoRulesToggle_CheckedChanged(object? sender, EventArgs e) => SetAutoRulesEnabled(_settingsAutoRulesToggle.Checked);
 
+    private void StartupToggle_CheckedChanged(object? sender, EventArgs e)
+    {
+        if (_syncingToggle)
+        {
+            return;
+        }
+
+        var ok = _startupService.SetEnabled(_startupToggle.Checked, out var message);
+        if (!ok)
+        {
+            SyncSettingsControls();
+            _logger.Warn(message);
+        }
+        else
+        {
+            _logger.Info(message);
+        }
+
+        SetStatus(message);
+    }
+
+    private void SaveHotKeysButton_Click(object? sender, EventArgs e)
+    {
+        _settings.HotKeyHideActive = _hotKeyHideActiveBox.Text.Trim();
+        _settings.HotKeyOpenRestoreList = _hotKeyOpenRestoreBox.Text.Trim();
+        _settings.HotKeyRestoreAll = _hotKeyRestoreAllBox.Text.Trim();
+        PersistSettings();
+        RegisterConfiguredHotKeys(showConflictInStatus: true);
+    }
+
+    private void OpenLogsFolderButton_Click(object? sender, EventArgs e)
+    {
+        Directory.CreateDirectory(_logger.LogDirectory);
+        Process.Start(new ProcessStartInfo("explorer.exe", _logger.LogDirectory) { UseShellExecute = true });
+    }
+
     private void SaveSettingsButton_Click(object? sender, EventArgs e)
     {
         _settings.ScanIntervalMs = (int)_scanIntervalInput.Value;
@@ -447,6 +668,7 @@ public partial class MainForm : Form
         _scanTimer.Interval = _settings.ScanIntervalMs;
 
         SyncSettingsControls();
+        RegisterConfiguredHotKeys(showConflictInStatus: false);
         RefreshRulesView();
         UpdateOverviewAndTray();
         SetStatus("已备份旧配置并重置为默认配置。");
@@ -561,7 +783,11 @@ public partial class MainForm : Form
         {
             _autoRulesToggle.Checked = _ruleEngine.AutoRulesEnabled;
             _settingsAutoRulesToggle.Checked = _ruleEngine.AutoRulesEnabled;
+            _startupToggle.Checked = _startupService.IsEnabled();
             _scanIntervalInput.Value = Math.Clamp(_settings.ScanIntervalMs, AppSettings.MinScanIntervalMs, AppSettings.MaxScanIntervalMs);
+            _hotKeyHideActiveBox.Text = _settings.HotKeyHideActive;
+            _hotKeyOpenRestoreBox.Text = _settings.HotKeyOpenRestoreList;
+            _hotKeyRestoreAllBox.Text = _settings.HotKeyRestoreAll;
         }
         finally
         {

@@ -7,6 +7,8 @@ public sealed class WindowStateStore
     private readonly object _syncRoot = new();
     private readonly Dictionary<nint, WindowState> _states = new();
 
+    public event Action<IReadOnlyList<WindowState>>? StateChanged;
+
     public int Count
     {
         get
@@ -70,18 +72,35 @@ public sealed class WindowStateStore
     {
         ArgumentNullException.ThrowIfNull(state);
 
+        List<WindowState> snapshot;
         lock (_syncRoot)
         {
             _states[state.Handle] = state;
+            snapshot = _states.Values.ToList();
         }
+
+        StateChanged?.Invoke(snapshot);
     }
 
     public bool Remove(nint handle)
     {
+        List<WindowState>? snapshot = null;
+        bool removed;
         lock (_syncRoot)
         {
-            return _states.Remove(handle);
+            removed = _states.Remove(handle);
+            if (removed)
+            {
+                snapshot = _states.Values.ToList();
+            }
         }
+
+        if (removed && snapshot is not null)
+        {
+            StateChanged?.Invoke(snapshot);
+        }
+
+        return removed;
     }
 
     public IReadOnlyList<WindowState> GetAll()
@@ -115,9 +134,16 @@ public sealed class WindowStateStore
 
     public void Clear()
     {
+        bool hadItems;
         lock (_syncRoot)
         {
+            hadItems = _states.Count > 0;
             _states.Clear();
+        }
+
+        if (hadItems)
+        {
+            StateChanged?.Invoke(Array.Empty<WindowState>());
         }
     }
 }

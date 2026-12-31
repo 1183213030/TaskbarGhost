@@ -31,6 +31,17 @@ public sealed class WindowDiscoveryService
         _currentProcessId = currentProcessId;
     }
 
+    public WindowInfo? TryGetForegroundWindow()
+    {
+        var foregroundHandle = NativeMethods.GetForegroundWindow();
+        if (foregroundHandle == nint.Zero)
+        {
+            return null;
+        }
+
+        return TryInspectWindow(foregroundHandle, NativeMethods.GetShellWindow());
+    }
+
     public IReadOnlyList<WindowInfo> DiscoverWindows()
     {
         var windows = new List<WindowInfo>();
@@ -38,48 +49,12 @@ public sealed class WindowDiscoveryService
 
         NativeMethods.EnumWindows((windowHandle, _) =>
         {
-            if (windowHandle == nint.Zero ||
-                windowHandle == shellWindow ||
-                !NativeMethods.IsWindow(windowHandle) ||
-                !NativeMethods.IsWindowVisible(windowHandle))
+            var info = TryInspectWindow(windowHandle, shellWindow);
+            if (info is not null)
             {
-                return true;
+                windows.Add(info);
             }
 
-            NativeMethods.GetWindowThreadProcessId(windowHandle, out var processId);
-            var title = ReadWindowText(windowHandle);
-            var className = ReadClassName(windowHandle);
-            var extendedStyle = NativeMethods.GetWindowLongPtr(windowHandle, NativeConstants.GwlExStyle).ToInt64();
-            var ownerHandle = NativeMethods.GetWindow(windowHandle, NativeConstants.GwOwner);
-            var isCloaked = IsWindowCloaked(windowHandle);
-
-            if (!ShouldIncludeWindow(
-                    windowHandle,
-                    shellWindow,
-                    processId,
-                    _currentProcessId,
-                    title,
-                    className,
-                    extendedStyle,
-                    ownerHandle,
-                    isCloaked))
-            {
-                return true;
-            }
-
-            var processInfo = TryReadProcess(processId);
-            if (processInfo is null)
-            {
-                return true;
-            }
-
-            windows.Add(new WindowInfo(
-                windowHandle,
-                processId,
-                processInfo.Value.ProcessName,
-                processInfo.Value.ExecutablePath,
-                title,
-                className));
             return true;
         }, nint.Zero);
 
@@ -96,6 +71,52 @@ public sealed class WindowDiscoveryService
         });
 
         return windows;
+    }
+
+    private WindowInfo? TryInspectWindow(nint windowHandle, nint shellWindow)
+    {
+        if (windowHandle == nint.Zero ||
+            windowHandle == shellWindow ||
+            !NativeMethods.IsWindow(windowHandle) ||
+            !NativeMethods.IsWindowVisible(windowHandle))
+        {
+            return null;
+        }
+
+        NativeMethods.GetWindowThreadProcessId(windowHandle, out var processId);
+        var title = ReadWindowText(windowHandle);
+        var className = ReadClassName(windowHandle);
+        var extendedStyle = NativeMethods.GetWindowLongPtr(windowHandle, NativeConstants.GwlExStyle).ToInt64();
+        var ownerHandle = NativeMethods.GetWindow(windowHandle, NativeConstants.GwOwner);
+        var isCloaked = IsWindowCloaked(windowHandle);
+
+        if (!ShouldIncludeWindow(
+                windowHandle,
+                shellWindow,
+                processId,
+                _currentProcessId,
+                title,
+                className,
+                extendedStyle,
+                ownerHandle,
+                isCloaked))
+        {
+            return null;
+        }
+
+        var processInfo = TryReadProcess(processId);
+        if (processInfo is null)
+        {
+            return null;
+        }
+
+        return new WindowInfo(
+            windowHandle,
+            processId,
+            processInfo.Value.ProcessName,
+            processInfo.Value.ExecutablePath,
+            title,
+            className);
     }
 
     internal static bool ShouldIncludeWindow(

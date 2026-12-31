@@ -1,4 +1,5 @@
 using TaskbarGhost.Models;
+using TaskbarGhost.Services;
 
 namespace TaskbarGhost.Core;
 
@@ -8,19 +9,31 @@ public sealed class WindowManager : IDisposable
     private readonly WindowStateStore _stateStore;
     private readonly TaskbarManager _taskbarManager;
     private readonly WindowVisibilityManager _visibilityManager;
+    private readonly RecoveryService? _recoveryService;
+    private readonly LoggingService? _logger;
     private bool _disposed;
 
-    public WindowManager()
-        : this(new WindowDiscoveryService(), new WindowStateStore())
+    public WindowManager(RecoveryService? recoveryService = null, LoggingService? logger = null)
+        : this(
+            new WindowDiscoveryService(),
+            new WindowStateStore(),
+            recoveryService,
+            logger)
     {
     }
 
-    private WindowManager(WindowDiscoveryService discoveryService, WindowStateStore stateStore)
+    private WindowManager(
+        WindowDiscoveryService discoveryService,
+        WindowStateStore stateStore,
+        RecoveryService? recoveryService,
+        LoggingService? logger)
         : this(
             discoveryService,
             stateStore,
             new TaskbarManager(stateStore),
-            new WindowVisibilityManager(stateStore))
+            new WindowVisibilityManager(stateStore),
+            recoveryService,
+            logger)
     {
     }
 
@@ -28,12 +41,21 @@ public sealed class WindowManager : IDisposable
         WindowDiscoveryService discoveryService,
         WindowStateStore stateStore,
         TaskbarManager taskbarManager,
-        WindowVisibilityManager visibilityManager)
+        WindowVisibilityManager visibilityManager,
+        RecoveryService? recoveryService = null,
+        LoggingService? logger = null)
     {
         _discoveryService = discoveryService ?? throw new ArgumentNullException(nameof(discoveryService));
         _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
         _taskbarManager = taskbarManager ?? throw new ArgumentNullException(nameof(taskbarManager));
         _visibilityManager = visibilityManager ?? throw new ArgumentNullException(nameof(visibilityManager));
+        _recoveryService = recoveryService;
+        _logger = logger;
+
+        if (_recoveryService is not null)
+        {
+            _stateStore.StateChanged += OnStateStoreChanged;
+        }
     }
 
     public int HiddenWindowCount => _stateStore.HiddenWindowCount;
@@ -42,6 +64,21 @@ public sealed class WindowManager : IDisposable
         .Count(static state => state.Mode == WindowDisplayMode.TaskbarOnly && state.IsTaskbarButtonHidden);
 
     public int TotalManagedCount => _stateStore.Count;
+
+    public RecoveryReport RunStartupRecovery()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_recoveryService is null)
+        {
+            return new RecoveryReport(0, 0, 0, 0, Array.Empty<string>());
+        }
+
+        return _recoveryService.RecoverPersistedWindows(
+            _taskbarManager.WindowInspector,
+            _visibilityManager.VisibilityClient,
+            _taskbarManager.TaskbarListClient);
+    }
 
     public IReadOnlyList<WindowInfo> DiscoverVisibleWindows()
     {
@@ -101,19 +138,41 @@ public sealed class WindowManager : IDisposable
     public WindowOperationResult HideTaskbarButton(WindowInfo window)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _taskbarManager.HideTaskbarButton(window);
+        var result = _taskbarManager.HideTaskbarButton(window);
+        LogOperation("HideTaskbarButton", result);
+        return result;
     }
 
     public WindowOperationResult RestoreTaskbarButton(nint windowHandle)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _taskbarManager.RestoreTaskbarButton(windowHandle);
+        var result = _taskbarManager.RestoreTaskbarButton(windowHandle);
+        LogOperation("RestoreTaskbarButton", result);
+        return result;
     }
 
     public WindowOperationResult HideWindow(WindowInfo window)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _visibilityManager.HideWindow(window);
+        var result = _visibilityManager.HideWindow(window);
+        LogOperation("HideWindow", result);
+        return result;
+    }
+
+    public WindowOperationResult HideActiveForegroundWindow()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var active = _discoveryService.TryGetForegroundWindow();
+        if (active is null)
+        {
+            return new WindowOperationResult(
+                nint.Zero,
+                WindowOperationStatus.WindowNotFound,
+                0,
+                "当前活动窗口不可隐藏（可能是桌面、系统组件或 TaskbarGhost 自身）。");
+        }
+
+        return HideWindow(active);
     }
 
     public WindowOperationResult RestoreWindow(nint windowHandle)
@@ -121,6 +180,7 @@ public sealed class WindowManager : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         var visibilityResult = _visibilityManager.RestoreWindow(windowHandle);
+        LogOperation("RestoreWindow", visibilityResult);
         if (!visibilityResult.IsSuccess)
         {
             return visibilityResult;
@@ -129,6 +189,7 @@ public sealed class WindowManager : IDisposable
         if (_stateStore.TryGet(windowHandle, out var remaining) && remaining.IsTaskbarButtonHidden)
         {
             var taskbarResult = _taskbarManager.RestoreTaskbarButton(windowHandle);
+            LogOperation("RestoreTaskbarButtonAfterShow", taskbarResult);
             if (!taskbarResult.IsSuccess)
             {
                 return taskbarResult;
@@ -292,6 +353,20 @@ public sealed class WindowManager : IDisposable
         return results;
     }
 
+    public IReadOnlyList<WindowOperationResult> HandleExplorerRestart()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _logger?.Info("检测到 Explorer 重启（TaskbarCreated），正在重建 ITaskbarList 并重新应用任务栏隐藏状态。");
+
+        var results = _taskbarManager.ReapplyHiddenTaskbarButtonsAfterExplorerRestart();
+        foreach (var result in results)
+        {
+            LogOperation("ExplorerRestartReapply", result);
+        }
+
+        return results;
+    }
+
     public IReadOnlyList<WindowOperationResult> RestoreAllManagedWindows()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -299,6 +374,12 @@ public sealed class WindowManager : IDisposable
         var results = new List<WindowOperationResult>();
         results.AddRange(_visibilityManager.RestoreAllHiddenWindows());
         results.AddRange(_taskbarManager.RestoreAllTaskbarButtons());
+
+        foreach (var result in results)
+        {
+            LogOperation("RestoreAll", result);
+        }
+
         return results;
     }
 
@@ -310,6 +391,11 @@ public sealed class WindowManager : IDisposable
         }
 
         _disposed = true;
+        if (_recoveryService is not null)
+        {
+            _stateStore.StateChanged -= OnStateStoreChanged;
+        }
+
         _taskbarManager.Dispose();
     }
 
@@ -325,5 +411,22 @@ public sealed class WindowManager : IDisposable
         }
 
         return HideTaskbarButton(window);
+    }
+
+    private void OnStateStoreChanged(IReadOnlyList<WindowState> states)
+    {
+        _recoveryService?.SaveStates(states);
+    }
+
+    private void LogOperation(string action, WindowOperationResult result)
+    {
+        if (!result.IsSuccess)
+        {
+            _logger?.Warn($"{action} [0x{result.Handle:X}] -> {result.Status}: {result.Message}");
+        }
+        else if (result.ChangedState)
+        {
+            _logger?.Info($"{action} [0x{result.Handle:X}] -> {result.Message}");
+        }
     }
 }

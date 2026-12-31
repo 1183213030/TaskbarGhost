@@ -280,6 +280,63 @@ public sealed class TaskbarManager : IDisposable
         return _taskbarListClient.Reinitialize();
     }
 
+    public IReadOnlyList<WindowOperationResult> ReapplyHiddenTaskbarButtonsAfterExplorerRestart()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        PruneInvalidWindows();
+        var reinitHr = _taskbarListClient.Reinitialize();
+        var hiddenTabs = _stateStore.GetTaskbarHiddenWindows()
+            .Where(static s => !s.IsWindowHidden)
+            .ToList();
+
+        if (reinitHr < 0)
+        {
+            return hiddenTabs
+                .Select(s => new WindowOperationResult(
+                    s.Handle,
+                    WindowOperationStatus.ComInitializationFailed,
+                    reinitHr,
+                    $"Explorer 重启后重新初始化 ITaskbarList 失败 (HRESULT=0x{reinitHr:X8})。"))
+                .ToList();
+        }
+
+        var results = new List<WindowOperationResult>(hiddenTabs.Count);
+        foreach (var state in hiddenTabs)
+        {
+            if (!_windowInspector.IsWindow(state.Handle) ||
+                !_windowInspector.TryGetProcessId(state.Handle, out var livePid) ||
+                livePid != state.ProcessId)
+            {
+                _stateStore.Remove(state.Handle);
+                continue;
+            }
+
+            var hr = _taskbarListClient.DeleteTab(state.Handle);
+            if (hr < 0)
+            {
+                results.Add(new WindowOperationResult(
+                    state.Handle,
+                    WindowOperationStatus.ApiFailed,
+                    hr,
+                    $"Explorer 重启后重新应用任务栏隐藏失败：{state.Title} (HRESULT=0x{hr:X8})。"));
+            }
+            else
+            {
+                results.Add(new WindowOperationResult(
+                    state.Handle,
+                    WindowOperationStatus.Succeeded,
+                    hr,
+                    $"Explorer 重启后已重新隐藏任务栏按钮：{state.Title}。"));
+            }
+        }
+
+        return results;
+    }
+
+    internal ITaskbarListClient TaskbarListClient => _taskbarListClient;
+    internal IWindowInspector WindowInspector => _windowInspector;
+
     public void Dispose()
     {
         if (_disposed)
